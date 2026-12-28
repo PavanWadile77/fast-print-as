@@ -1,24 +1,21 @@
-# FastPrint Windows Print Agent (v2.1.0)
+# FastPrint Windows Print Agent (v2.2.0)
 
 Connects your shop's Windows 10 / Windows 11 PC and USB/Network printers to your FastPrint dashboard ([https://fast-print-shop.web.app](https://fast-print-shop.web.app)).
 
-## Quick Start (Shop Owners)
+## Easy Shop Setup
 
-1. Open [https://fast-print-shop.web.app](https://fast-print-shop.web.app) -> **Print Settings -> Connect a Windows PC**.
-2. Download and double-click **`FastPrint-Print-Agent-Setup.exe`** (from the extracted `fastprint-print-agent.zip` or direct setup executable).
-3. Follow the on-screen Setup Wizard:
-   - Installs cleanly into `%LOCALAPPDATA%\FastPrint\PrintAgent` with technical internals stored under `app\` (no Administrator password or CMD required).
-   - Creates the Windows Start Menu shortcut **`FastPrint Print Agent`**.
-   - Preserves existing shop pairing credentials cleanly across upgrades and reinstalls.
-4. Enter your 1-time Pairing Code, run **Test Print**, and open the **Control Center** (`Start`, `Stop`, `Restart`, `Start with Windows`, `Diagnostics`, `Test Print`).
+1. Download the Print Agent package from **Owner Dashboard -> Print Settings -> Connect a Windows PC** and extract it.
+2. Double-click **`FastPrint-Print-Agent-Setup.exe`**.
+3. Follow 4 simple screens: **Install FastPrint -> Enter Shop Pairing Code -> Select/Verify Printer -> Finish**.
+   - Installs automatically for your Windows account (no Administrator password, CMD, PowerShell, or manual Node.js download required).
+   - Creates the **`FastPrint Print Agent`** Start Menu shortcut automatically and starts the agent right away.
+   - Keeps all technical files hidden inside the application folder and preserves existing shop pairing & saved PDFs cleanly during upgrades or safe uninstall.
 
-## Guides
+## Managing Your Print Agent
 
-- [INSTALLATION.md](./INSTALLATION.md) — Graphical Setup Wizard & technical ZIP/CLI guide
-- [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) — Recovery instructions for installation, network, pairing, Node.js, and printer issues
-- [VERSION.json](./VERSION.json) — Version & minimum system metadata
+Open **FastPrint Print Agent** from your **Start Menu** to see:
+- **Agent Online / Offline**, **Connected Shop**, **Selected Printer**
+- **Start / Stop / Restart** and **Test Print**
+- **Advanced...** (only when needed: Diagnostics, Start with Windows toggle, Show Virtual Printers, Change Shop, Technical Logs, Safe Uninstall)
 
-## Security Note
-
-- Shop PCs store only shop-scoped, revocable device credentials inside `%LOCALAPPDATA%\FastPrint\PrintAgent\app\`.
-- No Firebase Admin service-account JSON or Supabase `service_role` keys are ever bundled, exposed in UI/logs, or required on shop computers.
+See [INSTALLATION.md](./INSTALLATION.md) and [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) for more help.

@@ -3224,7 +3224,10 @@ async function main() {
       assert(htmlNow.includes('id="downloadAgentBtn"') && htmlNow.includes('fastprint-print-agent.zip'));
       const csSrcNow = fs.readFileSync(path.join(repoRoot, "installer", "FastPrintAgentApp.cs"), "utf8");
       assert(csSrcNow.includes("ScrubSecrets") && csSrcNow.includes("MigratePreservedConfigToAppDir") && csSrcNow.includes("TargetAppSubDir"));
-      assert(csSrcNow.includes('StartMenuShortcutName = "FastPrint Print Agent.lnk"') && csSrcNow.includes("Open Control Center"));
+      assert(csSrcNow.includes('StartMenuShortcutName = "FastPrint Print Agent.lnk"') && csSrcNow.includes("Install FastPrint"));
+      assert(!csSrcNow.includes("Choose Install Location") && !csSrcNow.includes("Change installation folder"), "v2.2.0 setup must not prompt for install directory");
+      assert(csSrcNow.includes("ShowAdvancedDialog") && csSrcNow.includes("ShowSafeUninstallPrompt") && csSrcNow.includes("SafeUninstall") && csSrcNow.includes("RegisterUninstallEntry"));
+      assert(csSrcNow.includes("BuildMeta.BuildId") && csSrcNow.includes("BuildMeta.Version"));
       const publicFiles = [];
       (function walkPub(dir) {
         for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -3236,7 +3239,7 @@ async function main() {
       assert(!publicFiles.some(f => /\.(exe|apk|msi|bat|ps1)$/i.test(f)), `Firebase public/ must not contain raw executables/APKs: ${publicFiles.join(", ")}`);
       assert(fs.existsSync(path.join(repoRoot, "print-agent", "INSTALLATION.md")) && fs.existsSync(path.join(repoRoot, "print-agent", "TROUBLESHOOTING.md")) && fs.existsSync(path.join(repoRoot, "print-agent", "VERSION.json")));
 
-      // 21g. Compile/verify FastPrint-Print-Agent-Setup.exe, clean top-level ZIP layout, Marathi/Space paths & upgrade preservation (Windows)
+      // 21g. Compile/verify FastPrint-Print-Agent-Setup.exe (v2.2.0 + BuildId), clean top-level ZIP layout, Marathi/Space paths, zero Downloads pollution & safe uninstall (Windows)
       if (process.platform === "win32") {
         const { execFileSync } = require("child_process");
         const stageExe = path.join(instTmp, "FastPrint-Print-Agent-Setup.exe");
@@ -3258,9 +3261,15 @@ async function main() {
         const scJson = JSON.parse(execFileSync(built.outExePath, ["--self-check"], { encoding: "utf8", windowsHide: true }).trim());
         assert.strictEqual(scJson.ok, true);
         assert.strictEqual(scJson.embeddedPayload, true);
-        assert.strictEqual(scJson.version, "2.1.0");
+        assert.strictEqual(scJson.version, "2.2.0");
+        assert(typeof scJson.buildId === "string" && scJson.buildId.length >= 6, `Self-check must expose stamped buildId: ${JSON.stringify(scJson)}`);
 
-        // 21h. Install into Marathi + spaces directory with legacy root .device.json -> migrates/preserves inside app\ while leaving EXE cleanly at root
+        // 21h. Install from clean MockDownloads into Marathi + spaces directory with legacy root .device.json -> migrates inside app\ and leaves MockDownloads clean
+        const mockDownloads = path.join(instTmp, "MockDownloads");
+        fs.mkdirSync(mockDownloads, { recursive: true });
+        const downloadedExe = path.join(mockDownloads, "FastPrint-Print-Agent-Setup.exe");
+        fs.copyFileSync(built.outExePath, downloadedExe);
+
         const legacySourceDir = path.join(instTmp, "Legacy Paired Source");
         fs.mkdirSync(legacySourceDir, { recursive: true });
         const preExistingDevice = JSON.stringify({
@@ -3273,9 +3282,14 @@ async function main() {
 
         const marathiInstallRoot = path.join(instTmp, "FastPrint मराठी शॉप (1)");
         execFileSync(
-          built.outExePath,
+          downloadedExe,
           ["--install-app-dir", marathiInstallRoot, "--migrate-from", legacySourceDir],
-          { encoding: "utf8", windowsHide: true }
+          { cwd: mockDownloads, encoding: "utf8", windowsHide: true }
+        );
+        assert.deepStrictEqual(
+          fs.readdirSync(mockDownloads),
+          ["FastPrint-Print-Agent-Setup.exe"],
+          "Running Setup.exe from Downloads must NEVER extract technical files into Downloads"
         );
         assert(fs.existsSync(path.join(marathiInstallRoot, "FastPrint-Print-Agent.exe")), "Installed manager EXE must exist at app root");
         assert(!fs.existsSync(path.join(marathiInstallRoot, "agent.js")), "Technical agent.js must stay tucked inside app/ subfolder");
@@ -3289,9 +3303,15 @@ async function main() {
           "Installer migration must preserve existing paired .device.json inside app/ during upgrade"
         );
 
-        // 21i. Reinstall/upgrade over existing paired install must keep .device.json untouched and output zero secrets in --doctor-json
-        execFileSync(built.outExePath, ["--install-app-dir", marathiInstallRoot], { encoding: "utf8", windowsHide: true });
+        // 21i. Reinstall/upgrade over existing paired install must keep .device.json & saved-pdfs untouched and output zero secrets in --doctor-json
+        const sampleSavedPdfDir = path.join(marathiAppDir, "saved-pdfs");
+        fs.mkdirSync(sampleSavedPdfDir, { recursive: true });
+        const samplePdfPath = path.join(sampleSavedPdfDir, "sample.pdf");
+        fs.writeFileSync(samplePdfPath, "%PDF-1.4\n%keep-saved-pdf\n", "utf8");
+
+        execFileSync(downloadedExe, ["--install-app-dir", marathiInstallRoot], { cwd: mockDownloads, encoding: "utf8", windowsHide: true });
         assert.strictEqual(fs.readFileSync(path.join(marathiAppDir, ".device.json"), "utf8"), preExistingDevice);
+        assert.strictEqual(fs.existsSync(samplePdfPath), true, "Reinstall must preserve saved-pdfs/");
         const docOut = execFileSync(
           process.execPath,
           [path.join(marathiAppDir, "agent.js"), "--doctor-json"],
@@ -3306,6 +3326,26 @@ async function main() {
         const docParsed = JSON.parse(docOut.trim());
         assert.strictEqual(docParsed.paired, true);
         assert.strictEqual(docParsed.device.shopId, "shop_keep");
+
+        // 21j. Safe uninstall removes runtime/binaries while preserving .device.json & saved-pdfs by default, allowing clean reinstall
+        const uninstOut = JSON.parse(execFileSync(
+          built.outExePath,
+          ["--uninstall", "--uninstall-root", marathiInstallRoot, "--yes"],
+          { encoding: "utf8", windowsHide: true }
+        ).trim());
+        assert.strictEqual(uninstOut.ok, true);
+        assert.strictEqual(uninstOut.uninstalled, true);
+        assert.strictEqual(uninstOut.preservedPairing, true);
+        assert.strictEqual(uninstOut.preservedPdfs, true);
+        assert.strictEqual(fs.existsSync(path.join(marathiInstallRoot, "FastPrint-Print-Agent.exe")), false, "Safe uninstall must remove installed EXE");
+        assert.strictEqual(fs.existsSync(path.join(marathiAppDir, "agent.js")), false, "Safe uninstall must remove technical runtime");
+        assert.strictEqual(fs.readFileSync(path.join(marathiAppDir, ".device.json"), "utf8"), preExistingDevice, "Safe uninstall must preserve .device.json by default");
+        assert.strictEqual(fs.existsSync(samplePdfPath), true, "Safe uninstall must preserve saved-pdfs/ by default");
+
+        execFileSync(downloadedExe, ["--install-app-dir", marathiInstallRoot], { cwd: mockDownloads, encoding: "utf8", windowsHide: true });
+        assert.strictEqual(fs.existsSync(path.join(marathiInstallRoot, "FastPrint-Print-Agent.exe")), true, "Reinstall after safe uninstall restores EXE");
+        assert.strictEqual(fs.readFileSync(path.join(marathiAppDir, ".device.json"), "utf8"), preExistingDevice, "Reinstall after safe uninstall retains preserved pairing");
+        assert.strictEqual(fs.existsSync(samplePdfPath), true, "Reinstall after safe uninstall retains preserved PDFs");
       }
     } finally {
       fs.rmSync(instTmp, { recursive: true, force: true });

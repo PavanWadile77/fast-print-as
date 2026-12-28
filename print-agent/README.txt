@@ -1,11 +1,10 @@
-FastPrint Windows Print Agent v2.1.0
+FastPrint Windows Print Agent v2.2.0
 
-Quick Setup (Recommended):
+How to Install (1 Minute):
 1. Double-click "FastPrint-Print-Agent-Setup.exe" in this folder.
-2. Follow the on-screen Setup Wizard (Welcome -> Compatibility -> Auto Setup -> Pairing -> Printers -> Finish).
-3. You do NOT need CMD, PowerShell, Node.js installation, or administrator access.
-4. Open "FastPrint Print Agent" anytime from your Start Menu to manage Start/Stop/Restart, Diagnostics, and Test Print.
+2. Click "Install FastPrint".
+3. Enter the Shop Pairing Code from your FastPrint Owner Dashboard.
+4. Check your printer and click "Finish".
 
-Technical / CLI Fallback:
-- All command-line runtime files and detailed manuals (INSTALLATION.md, TROUBLESHOOTING.md) are tucked inside "advanced-cli\".
-- Never store service-account.json, .env, or SUPABASE_SERVICE_ROLE_KEY inside public folders or shared PCs.
+That's it! Open "FastPrint Print Agent" from your Windows Start Menu anytime.
+You do NOT need to open the "advanced-cli" folder for normal shop use.

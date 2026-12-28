@@ -23,22 +23,20 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("FastPrint Windows Print Agent Setup Wizard and Control Center")]
 [assembly: AssemblyCompany("FastPrint")]
 [assembly: AssemblyProduct("FastPrint Print Agent")]
-[assembly: AssemblyVersion("2.1.0.0")]
-[assembly: AssemblyFileVersion("2.1.0.0")]
 
 namespace FastPrintAgentApp
 {
     internal static class AppConstants
     {
-        public const string Version = "2.1.0";
         public const string DashboardUrl = "https://fast-print-shop.web.app";
         public const string GatewayBaseUrl = "https://loxtnccfwlwmfjujrhiq.supabase.co/functions/v1/agent-gateway";
         public const string NodeDistBaseUrl = "https://nodejs.org/dist/latest-v22.x";
         public const string ResourcePayloadName = "FastPrintAgentRuntime.zip";
         public const string InstalledExeName = "FastPrint-Print-Agent.exe";
-        public const string SetupExeName = "FastPrint-Print-Agent-Setup.exe";
         public const string StartMenuShortcutName = "FastPrint Print Agent.lnk";
         public const string RunRegistryValue = "FastPrintPrintAgent";
+        public const string UninstallRegistryKey = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\FastPrintPrintAgent";
+
         public static readonly Color BrandBlue = Color.FromArgb(37, 99, 235);       // #2563EB
         public static readonly Color BrandBlueHover = Color.FromArgb(29, 78, 216);  // #1D4ED8
         public static readonly Color BrandBlueSoft = Color.FromArgb(239, 246, 255); // #EFF6FF
@@ -240,7 +238,7 @@ namespace FastPrintAgentApp
                             }
                         }
                         File.Copy(srcFile, destFile, false);
-                        if (log != null) log("Preserved existing configuration (" + fileName + ") into application folder.");
+                        if (log != null) log("Preserved existing shop setup (" + fileName + ").");
                         break;
                     }
                     catch { }
@@ -296,7 +294,7 @@ namespace FastPrintAgentApp
                 if (!exited)
                 {
                     try { p.Kill(); } catch { }
-                    throw new System.TimeoutException("Process timed out: " + Path.GetFileName(exePath));
+                    throw new System.TimeoutException("Operation timed out: " + Path.GetFileName(exePath));
                 }
                 p.WaitForExit();
                 return new ProcessExecResult
@@ -404,13 +402,13 @@ namespace FastPrintAgentApp
         {
             ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | (SecurityProtocolType)3072;
             string arch = Environment.Is64BitOperatingSystem ? "x64" : "x86";
-            if (log != null) log("Fetching Node.js v22 LTS manifest (" + arch + ")...");
+            if (log != null) log("Checking official Node.js v22 LTS release (" + arch + ")...");
 
             string shaText;
             using (WebClient wc = new WebClient())
             {
                 wc.Encoding = Encoding.UTF8;
-                wc.Headers[HttpRequestHeader.UserAgent] = "FastPrint-Setup/" + AppConstants.Version;
+                wc.Headers[HttpRequestHeader.UserAgent] = "FastPrint-Setup/" + BuildMeta.Version;
                 shaText = wc.DownloadString(AppConstants.NodeDistBaseUrl + "/SHASUMS256.txt");
             }
 
@@ -446,7 +444,7 @@ namespace FastPrintAgentApp
                 Exception dlErr = null;
                 using (WebClient dl = new WebClient())
                 {
-                    dl.Headers[HttpRequestHeader.UserAgent] = "FastPrint-Setup/" + AppConstants.Version;
+                    dl.Headers[HttpRequestHeader.UserAgent] = "FastPrint-Setup/" + BuildMeta.Version;
                     dl.DownloadProgressChanged += delegate(object s, DownloadProgressChangedEventArgs e)
                     {
                         if (onPercent != null) onPercent(e.ProgressPercentage);
@@ -461,7 +459,7 @@ namespace FastPrintAgentApp
                 }
                 if (dlErr != null) throw dlErr;
 
-                if (log != null) log("Verifying Node.js archive SHA-256 signature...");
+                if (log != null) log("Verifying downloaded archive SHA-256...");
                 string actualHash;
                 using (FileStream fs = File.OpenRead(zipPath))
                 using (SHA256 sha = SHA256.Create())
@@ -471,14 +469,14 @@ namespace FastPrintAgentApp
                 }
                 if (!string.Equals(actualHash, expectedHash, StringComparison.OrdinalIgnoreCase))
                 {
-                    throw new InvalidDataException("SHA-256 checksum mismatch for " + archiveName + ".");
+                    throw new InvalidDataException("SHA-256 verification failed for downloaded Node.js runtime.");
                 }
 
                 ZipFile.ExtractToDirectory(zipPath, extDir);
                 string[] subDirs = Directory.GetDirectories(extDir);
                 if (subDirs.Length == 0 || !File.Exists(Path.Combine(subDirs[0], "node.exe")))
                 {
-                    throw new InvalidDataException("Extracted Node.js archive did not contain node.exe.");
+                    throw new InvalidDataException("Downloaded Node.js archive did not contain node.exe.");
                 }
 
                 string targetRoot = PortableNodeRoot();
@@ -504,9 +502,9 @@ namespace FastPrintAgentApp
             NodeRuntimeInfo info = FindNodeRuntime();
             if (!info.Found)
             {
-                throw new InvalidOperationException("Node.js runtime extracted cleanly, but npm verification failed.");
+                throw new InvalidOperationException("Printing runtime extracted cleanly, but verification failed.");
             }
-            if (log != null) log("Node.js " + info.Version + " installed cleanly (no Admin needed).");
+            if (log != null) log("Printing runtime (" + info.Version + ") configured automatically.");
             return info;
         }
 
@@ -531,7 +529,7 @@ namespace FastPrintAgentApp
             {
                 if (stream == null)
                 {
-                    throw new InvalidOperationException("Embedded runtime resource (" + AppConstants.ResourcePayloadName + ") missing.");
+                    throw new InvalidOperationException("Embedded runtime package missing.");
                 }
                 using (ZipArchive archive = new ZipArchive(stream, ZipArchiveMode.Read))
                 {
@@ -565,7 +563,7 @@ namespace FastPrintAgentApp
                         string fullDest = Path.GetFullPath(destPath);
                         if (!fullDest.StartsWith(fullTargetDir, StringComparison.OrdinalIgnoreCase))
                         {
-                            throw new InvalidDataException("Blocked unsafe path traversal entry: " + entry.FullName);
+                            throw new InvalidDataException("Blocked unsafe archive entry: " + entry.FullName);
                         }
                         if (isPreserved && File.Exists(fullDest)) continue;
 
@@ -578,7 +576,7 @@ namespace FastPrintAgentApp
                     }
                 }
             }
-            if (log != null) log("Installed FastPrint application runtime into internal folder.");
+            if (log != null) log("Installed FastPrint application files.");
         }
 
         public static void InstallOrVerifyDependencies(string appDir, NodeRuntimeInfo nodeInfo, Action<string> log)
@@ -596,10 +594,9 @@ namespace FastPrintAgentApp
                     ProcessExecResult preCheck = RunProcess(nodeInfo.NodeExe, "-e " + CmdQuote(verifyExpr), appDir, null, null, 20000);
                     if (preCheck.ExitCode == 0)
                     {
-                        if (log != null) log("Verified printing dependencies are ready.");
+                        if (log != null) log("Verified printing engine components.");
                         return;
                     }
-                    if (log != null) log("Repairing incomplete dependencies from earlier run...");
                 }
                 catch { }
             }
@@ -617,7 +614,7 @@ namespace FastPrintAgentApp
 
             if (hasLock)
             {
-                if (log != null) log("Installing required components (npm ci)...");
+                if (log != null) log("Installing required components...");
                 res = RunNpmCommand(nodeInfo, appDir, "ci --omit=dev --no-audit --no-fund", env, log);
             }
             if (res == null || res.ExitCode != 0)
@@ -627,21 +624,20 @@ namespace FastPrintAgentApp
                 {
                     try { Directory.Delete(nm, true); } catch { }
                 }
-                if (log != null) log("Installing required components (npm install)...");
                 res = RunNpmCommand(nodeInfo, appDir, "install --omit=dev --no-audit --no-fund", env, log);
             }
             if (res.ExitCode != 0)
             {
                 string errText = ScrubSecrets((res.Stderr + "\n" + res.Stdout).Trim());
-                throw new InvalidOperationException("Component installation failed (npm exit " + res.ExitCode + "). Check internet/proxy access and retry. Detail: " + FirstHelpfulLine(errText));
+                throw new InvalidOperationException("Could not download printing components (npm exit " + res.ExitCode + "). Check internet connection or proxy settings and retry. (" + FirstHelpfulLine(errText) + ")");
             }
 
             ProcessExecResult checkAfter = RunProcess(nodeInfo.NodeExe, "-e " + CmdQuote(verifyExpr), appDir, env, null, 20000);
             if (checkAfter.ExitCode != 0)
             {
-                throw new InvalidOperationException("Installed printing modules failed verification: " + FirstHelpfulLine(ScrubSecrets(checkAfter.Stderr)));
+                throw new InvalidOperationException("Printing components failed integrity verification: " + FirstHelpfulLine(ScrubSecrets(checkAfter.Stderr)));
             }
-            if (log != null) log("All printing components installed and verified.");
+            if (log != null) log("Printing components verified cleanly.");
         }
 
         private static ProcessExecResult RunNpmCommand(NodeRuntimeInfo nodeInfo, string appDir, string npmArgs, Dictionary<string, string> env, Action<string> log)
@@ -703,11 +699,9 @@ namespace FastPrintAgentApp
         public static void CreateAppShortcuts(string managerExe, string installRoot, bool desktopShortcut)
         {
             string startMenuPrograms = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
-            // Primary top-level Start Menu shortcut named exactly "FastPrint Print Agent"
             string primaryStartLnk = Path.Combine(startMenuPrograms, AppConstants.StartMenuShortcutName);
-            CreateShortcut(primaryStartLnk, managerExe, "--manager", installRoot, "FastPrint Print Agent Control Center");
+            CreateShortcut(primaryStartLnk, managerExe, "--manager", installRoot, "FastPrint Print Agent");
 
-            // Remove old nested shortcut if present so Start Menu stays clean and unambiguous
             string oldNested = Path.Combine(startMenuPrograms, "FastPrint", AppConstants.StartMenuShortcutName);
             try { if (File.Exists(oldNested)) File.Delete(oldNested); } catch { }
 
@@ -717,6 +711,28 @@ namespace FastPrintAgentApp
                 string deskLnk = Path.Combine(desktop, AppConstants.StartMenuShortcutName);
                 CreateShortcut(deskLnk, managerExe, "--manager", installRoot, "FastPrint Print Agent");
             }
+        }
+
+        public static void RegisterUninstallEntry(string managerExe, string installRoot)
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(AppConstants.UninstallRegistryKey))
+                {
+                    if (key != null)
+                    {
+                        key.SetValue("DisplayName", "FastPrint Print Agent");
+                        key.SetValue("DisplayVersion", BuildMeta.Version);
+                        key.SetValue("Publisher", "FastPrint");
+                        key.SetValue("InstallLocation", installRoot);
+                        key.SetValue("DisplayIcon", managerExe);
+                        key.SetValue("UninstallString", "\"" + managerExe + "\" --uninstall");
+                        key.SetValue("NoModify", 1, RegistryValueKind.DWord);
+                        key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+                    }
+                }
+            }
+            catch { }
         }
 
         public static bool IsAutoStartEnabled()
@@ -776,6 +792,78 @@ namespace FastPrintAgentApp
             catch { }
         }
 
+        public static void SafeUninstall(string installRoot, bool removePairing, bool removeSavedPdfs, bool removeRegistryAndShortcuts)
+        {
+            string appDir = ResolveRuntimeAppDir(installRoot);
+            NodeRuntimeInfo nr = FindNodeRuntime();
+            if (nr != null && nr.Found && File.Exists(Path.Combine(appDir, "agent.js")))
+            {
+                try
+                {
+                    RunProcess(nr.NodeExe, CmdQuote(Path.Combine(appDir, "agent.js")) + " --stop", appDir, null, null, 5000);
+                }
+                catch { }
+            }
+
+            if (removeRegistryAndShortcuts)
+            {
+                try
+                {
+                    using (RegistryKey key = Registry.CurrentUser.OpenSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\Run", true))
+                    {
+                        if (key != null) key.DeleteValue(AppConstants.RunRegistryValue, false);
+                    }
+                }
+                catch { }
+                try { Registry.CurrentUser.DeleteSubKeyTree(AppConstants.UninstallRegistryKey, false); } catch { }
+
+                try
+                {
+                    string startMenuPrograms = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
+                    string startLnk = Path.Combine(startMenuPrograms, AppConstants.StartMenuShortcutName);
+                    if (File.Exists(startLnk)) File.Delete(startLnk);
+                    string desktopLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), AppConstants.StartMenuShortcutName);
+                    if (File.Exists(desktopLnk)) File.Delete(desktopLnk);
+                    string startupLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), AppConstants.StartMenuShortcutName);
+                    if (File.Exists(startupLnk)) File.Delete(startupLnk);
+                }
+                catch { }
+            }
+
+            if (Directory.Exists(appDir))
+            {
+                foreach (string file in Directory.GetFiles(appDir))
+                {
+                    string nm = Path.GetFileName(file);
+                    if (!removePairing && (string.Equals(nm, ".device.json", StringComparison.OrdinalIgnoreCase) || string.Equals(nm, ".env", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        continue;
+                    }
+                    try { File.Delete(file); } catch { }
+                }
+                foreach (string dir in Directory.GetDirectories(appDir))
+                {
+                    string dn = Path.GetFileName(dir);
+                    if (!removeSavedPdfs && string.Equals(dn, "saved-pdfs", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                    try { Directory.Delete(dir, true); } catch { }
+                }
+            }
+
+            // Clean root manager EXE unless currently locked by self
+            string mgrExe = Path.Combine(installRoot, AppConstants.InstalledExeName);
+            string selfExe = Assembly.GetExecutingAssembly().Location;
+            if (File.Exists(mgrExe))
+            {
+                if (!string.Equals(Path.GetFullPath(mgrExe), Path.GetFullPath(selfExe), StringComparison.OrdinalIgnoreCase))
+                {
+                    try { File.Delete(mgrExe); } catch { }
+                }
+            }
+        }
+
         public static bool CheckSpoolerRunning(out string statusText)
         {
             try
@@ -803,7 +891,7 @@ namespace FastPrintAgentApp
                 HttpWebRequest req = (HttpWebRequest)WebRequest.Create(AppConstants.GatewayBaseUrl + "/health");
                 req.Method = "GET";
                 req.Timeout = 7000;
-                req.UserAgent = "FastPrint-Setup/" + AppConstants.Version;
+                req.UserAgent = "FastPrint-Setup/" + BuildMeta.Version;
                 using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
                 {
                     httpStatus = (int)resp.StatusCode;
@@ -815,7 +903,7 @@ namespace FastPrintAgentApp
                         {
                             return true;
                         }
-                        errorMsg = "Unexpected gateway health response.";
+                        errorMsg = "Unexpected cloud response.";
                         return false;
                     }
                 }
@@ -964,53 +1052,33 @@ namespace FastPrintAgentApp
         private readonly bool startAsManager;
         private readonly bool startInBackground;
         private readonly string setupSourceDir;
-        private string installRootDir;
-        private string appRuntimeDir;
+        private readonly string installRootDir;
         private NodeRuntimeInfo nodeInfo;
-        private int currentStep = 0; // 0..6 wizard steps, 7 Control Center
+        private int currentStep = 0; // 0 = Welcome+Install, 1 = Pairing, 2 = Printers, 3 = Finish, 4 = Control Center
 
         private Panel headerPanel;
         private Label lblHeaderTitle;
         private Label lblHeaderSub;
         private Label lblStepBadge;
         private Panel contentPanel;
-        private Panel[] panels = new Panel[8];
+        private Panel[] panels = new Panel[5];
         private Panel footerPanel;
         private Button btnBack;
         private Button btnNext;
 
-        // Step 0: Welcome
-        private LinkLabel lnkAdvancedInstall;
-        private Panel pnlAdvancedDir;
-        private TextBox txtInstallDir;
-        private Button btnBrowseDir;
+        // Step 0: One-Click Welcome & Automatic Install
+        private CheckBox chkAutostart;
         private CheckBox chkDesktopShortcut;
         private Label lblExistingNotice;
-
-        // Step 1: System compatibility check
-        private Label[] lblChecks = new Label[5];
-        private Label[] lblCheckDetails = new Label[5];
-        private Button btnRecheckSys;
-        private LinkLabel lnkSpoolerHelp;
-
-        // Step 2: Install components automatically
-        private ProgressBar prgSetup;
-        private Label lblSetupStatus;
-        private Label[] lblInstallItems = new Label[4];
-        private Button btnToggleInstallDetails;
-        private TextBox txtSetupLog;
+        private ProgressBar prgInstall;
+        private Label lblInstallStatus;
         private Button btnRetryInstall;
-        private Button btnBrowseNode;
-        private volatile bool setupBusy = false;
-        private volatile bool setupDone = false;
+        private Button btnLocateNode;
+        private LinkLabel lnkSpoolerFix;
+        private volatile bool installBusy = false;
+        private volatile bool installDone = false;
 
-        // Step 3: Configure Print Agent
-        private TextBox txtConfigDeviceName;
-        private CheckBox chkConfigAutostart;
-        private CheckBox chkConfigTray;
-        private Label lblConfigPathSummary;
-
-        // Step 4: Enter Shop Pairing Code
+        // Step 1: Enter Shop Pairing Code
         private Panel pnlAlreadyPaired;
         private Label lblPairedInfo;
         private Button btnKeepPairing;
@@ -1019,46 +1087,38 @@ namespace FastPrintAgentApp
         private Label lblPairStatus;
         private volatile bool pairOk = false;
 
-        // Step 5: Detect Available Printers
+        // Step 2: Select Printer
         private ListView lvWizardPrinters;
-        private CheckBox chkWizardShowVirtual;
         private Button btnWizardRefreshPrinters;
         private Button btnWizardTestPrint;
         private Label lblWizardPrinterStatus;
 
-        // Step 6: Finish Installation
+        // Step 3: Finish
         private Label lblFinishSummary;
 
-        // Step 7: Simple Control Center
+        // Step 4: Clean Control Center
         private Label lblMgrStatusBadge;
         private Label lblMgrShopVal;
-        private Label lblMgrDeviceVal;
         private Label lblMgrPrinterVal;
-        private Label lblMgrHeartbeatVal;
         private Button btnMgrStart;
         private Button btnMgrStop;
         private Button btnMgrRestart;
-        private Button btnMgrHideTray;
-        private CheckBox chkMgrAutostart;
         private ListView lvMgrPrinters;
-        private CheckBox chkMgrShowVirtual;
         private Button btnMgrRefreshPrinters;
         private Button btnMgrTestPrint;
-        private Button btnMgrRepair;
-        private Button btnMgrDiagnostics;
-        private Button btnMgrLogsToggle;
-        private Panel pnlMgrLogsDrawer;
-        private TextBox txtMgrLogs;
+        private Button btnMgrAdvanced;
         private Label lblMgrLastAction;
+        private Label lblVersionStamp;
 
-        // Tray & Process Supervisor
+        // Tray & Supervisor
         private NotifyIcon trayIcon;
         private ContextMenuStrip trayMenu;
         private System.Windows.Forms.Timer statusTimer;
         private Process managedAgentProc;
         private volatile bool stopRequested = false;
         private volatile bool allowTrueExit = false;
-        private volatile bool minimizeToTrayOnClose = true;
+        private volatile bool showVirtualInControlCenter = false;
+        private readonly List<string> ringLogs = new List<string>();
         private readonly object procLock = new object();
 
         public FastPrintMainForm(bool asManager, bool asBackground, string initialRoot, string srcExeDir)
@@ -1067,7 +1127,6 @@ namespace FastPrintAgentApp
             startInBackground = asBackground;
             setupSourceDir = srcExeDir;
             installRootDir = initialRoot;
-            appRuntimeDir = AgentRuntimeHelper.ResolveRuntimeAppDir(installRootDir);
 
             InitializeChrome();
             BuildAllPanels();
@@ -1076,7 +1135,7 @@ namespace FastPrintAgentApp
             if (startAsManager)
             {
                 nodeInfo = AgentRuntimeHelper.FindNodeRuntime();
-                ShowStep(7);
+                ShowStep(4);
                 StartAgentSupervisorIfPaired();
             }
             else
@@ -1088,8 +1147,8 @@ namespace FastPrintAgentApp
         private void InitializeChrome()
         {
             Text = "FastPrint Print Agent";
-            Size = new Size(840, 620);
-            MinimumSize = new Size(760, 560);
+            Size = new Size(800, 580);
+            MinimumSize = new Size(720, 520);
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = AppConstants.CanvasBg;
             ForeColor = AppConstants.TextDark;
@@ -1102,35 +1161,32 @@ namespace FastPrintAgentApp
             headerPanel.Dock = DockStyle.Top;
             headerPanel.Height = 68;
             headerPanel.BackColor = AppConstants.BrandBlue;
-            headerPanel.Padding = new Padding(20, 12, 20, 12);
 
             lblHeaderTitle = new Label();
-            lblHeaderTitle.Text = "FastPrint Windows Print Agent";
-            lblHeaderTitle.Font = new Font("Segoe UI", 14f, FontStyle.Bold);
+            lblHeaderTitle.Text = "FastPrint Print Agent";
+            lblHeaderTitle.Font = new Font("Segoe UI", 14.5f, FontStyle.Bold);
             lblHeaderTitle.ForeColor = Color.White;
-            lblHeaderTitle.Location = new Point(20, 10);
+            lblHeaderTitle.Location = new Point(22, 10);
             lblHeaderTitle.AutoSize = true;
 
             lblHeaderSub = new Label();
-            lblHeaderSub.Text = "Simple Setup Wizard";
+            lblHeaderSub.Text = "FastPrint Print Agent Setup";
             lblHeaderSub.Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
             lblHeaderSub.ForeColor = Color.FromArgb(219, 234, 254);
-            lblHeaderSub.Location = new Point(22, 38);
+            lblHeaderSub.Location = new Point(24, 38);
             lblHeaderSub.AutoSize = true;
 
             lblStepBadge = new Label();
-            lblStepBadge.Text = "Step 1 of 7";
+            lblStepBadge.Text = "Step 1 of 4";
             lblStepBadge.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
             lblStepBadge.ForeColor = Color.White;
             lblStepBadge.BackColor = AppConstants.BrandBlueHover;
             lblStepBadge.AutoSize = true;
             lblStepBadge.Padding = new Padding(10, 5, 10, 5);
             lblStepBadge.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            lblStepBadge.Location = new Point(680, 18);
+            lblStepBadge.Location = new Point(665, 18);
 
-            headerPanel.Controls.Add(lblHeaderTitle);
-            headerPanel.Controls.Add(lblHeaderSub);
-            headerPanel.Controls.Add(lblStepBadge);
+            headerPanel.Controls.AddRange(new Control[] { lblHeaderTitle, lblHeaderSub, lblStepBadge });
 
             footerPanel = new Panel();
             footerPanel.Dock = DockStyle.Bottom;
@@ -1145,22 +1201,21 @@ namespace FastPrintAgentApp
             };
 
             btnBack = MakeSecondaryButton("<- Back");
-            btnBack.Location = new Point(20, 13);
+            btnBack.Location = new Point(22, 13);
             btnBack.Size = new Size(105, 34);
             btnBack.Click += delegate { OnBackClicked(); };
 
-            btnNext = MakePrimaryButton("Continue ->");
+            btnNext = MakePrimaryButton("Install FastPrint");
             btnNext.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            btnNext.Location = new Point(650, 13);
-            btnNext.Size = new Size(155, 34);
+            btnNext.Location = new Point(596, 13);
+            btnNext.Size = new Size(176, 34);
             btnNext.Click += delegate { OnNextClicked(); };
 
-            footerPanel.Controls.Add(btnBack);
-            footerPanel.Controls.Add(btnNext);
+            footerPanel.Controls.AddRange(new Control[] { btnBack, btnNext });
 
             contentPanel = new Panel();
             contentPanel.Dock = DockStyle.Fill;
-            contentPanel.Padding = new Padding(20);
+            contentPanel.Padding = new Padding(22);
             contentPanel.BackColor = AppConstants.CanvasBg;
 
             Controls.Add(contentPanel);
@@ -1170,15 +1225,12 @@ namespace FastPrintAgentApp
 
         private void OnMainFormShown(object sender, EventArgs e)
         {
-            if (startInBackground)
-            {
-                HideToTray(false);
-            }
+            if (startInBackground) HideToTray(false);
         }
 
         private void OnMainFormClosing(object sender, FormClosingEventArgs e)
         {
-            if (!allowTrueExit && currentStep == 7 && IsAgentActive() && minimizeToTrayOnClose)
+            if (!allowTrueExit && currentStep == 4 && IsAgentActive())
             {
                 e.Cancel = true;
                 HideToTray(true);
@@ -1197,7 +1249,7 @@ namespace FastPrintAgentApp
                 trayIcon.Visible = true;
                 if (showBalloon)
                 {
-                    trayIcon.ShowBalloonTip(2500, "FastPrint Print Agent", "Running quietly in the background tray. Double-click this icon anytime to open Control Center.", ToolTipIcon.Info);
+                    trayIcon.ShowBalloonTip(2500, "FastPrint Print Agent", "Running quietly in the background tray.", ToolTipIcon.Info);
                 }
             }
         }
@@ -1205,7 +1257,7 @@ namespace FastPrintAgentApp
         private void InitTray()
         {
             trayMenu = new ContextMenuStrip();
-            trayMenu.Items.Add("Open FastPrint Print Agent", null, delegate { Show(); WindowState = FormWindowState.Normal; Activate(); });
+            trayMenu.Items.Add("Open Control Center", null, delegate { Show(); WindowState = FormWindowState.Normal; Activate(); });
             trayMenu.Items.Add(new ToolStripSeparator());
             trayMenu.Items.Add("Start Agent", null, delegate { StartAgentSupervisorIfPaired(); });
             trayMenu.Items.Add("Stop Agent", null, delegate { StopAgentSupervisor(false); RefreshManagerUi(); });
@@ -1226,7 +1278,7 @@ namespace FastPrintAgentApp
 
             statusTimer = new System.Windows.Forms.Timer();
             statusTimer.Interval = 2000;
-            statusTimer.Tick += delegate { if (currentStep == 7) RefreshManagerUi(); };
+            statusTimer.Tick += delegate { if (currentStep == 4) RefreshManagerUi(); };
             statusTimer.Start();
         }
 
@@ -1284,358 +1336,74 @@ namespace FastPrintAgentApp
                 panels[i] = p;
                 contentPanel.Controls.Add(p);
             }
-            BuildWelcomePanel(panels[0]);
-            BuildSysCheckPanel(panels[1]);
-            BuildInstallPanel(panels[2]);
-            BuildConfigurePanel(panels[3]);
-            BuildPairPanel(panels[4]);
-            BuildPrinterWizardPanel(panels[5]);
-            BuildFinishPanel(panels[6]);
-            BuildManagerPanel(panels[7]);
+            BuildInstallPanel(panels[0]);
+            BuildPairPanel(panels[1]);
+            BuildPrinterWizardPanel(panels[2]);
+            BuildFinishPanel(panels[3]);
+            BuildManagerPanel(panels[4]);
         }
 
-        private void BuildWelcomePanel(Panel p)
+        private void BuildInstallPanel(Panel p)
         {
-            Panel card = CreateWhiteCard(0, 0, 775, 430);
+            Panel card = CreateWhiteCard(0, 0, 740, 396);
             card.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
 
             Label h1 = new Label();
             h1.Text = "Welcome to FastPrint";
-            h1.Font = new Font("Segoe UI", 16f, FontStyle.Bold);
-            h1.Location = new Point(24, 24);
+            h1.Font = new Font("Segoe UI", 16.5f, FontStyle.Bold);
+            h1.Location = new Point(26, 22);
             h1.AutoSize = true;
 
             Label lead = new Label();
-            lead.Text = "This guided setup connects your Windows computer and shop printers to your FastPrint account in just a few clicks.\r\nNo command prompt, manual downloads, or administrator password is required.";
+            lead.Text = "Click 'Install FastPrint' below to prepare this computer and connect your printer automatically.\r\nNo command prompt, technical folders, or manual setup is needed.";
             lead.ForeColor = AppConstants.TextMuted;
-            lead.Location = new Point(24, 62);
-            lead.Size = new Size(720, 44);
-
-            Label steps = new Label();
-            steps.Text = "Simple Setup Overview:\r\n" +
-                         "  1. Check Windows compatibility and Print Spooler\r\n" +
-                         "  2. Install FastPrint Agent and required printing runtime automatically\r\n" +
-                         "  3. Configure background startup and connect using your Shop Pairing Code\r\n" +
-                         "  4. Detect your installed printers and verify with a quick Test Print";
-            steps.BackColor = AppConstants.BrandBlueSoft;
-            steps.ForeColor = AppConstants.TextDark;
-            steps.Location = new Point(24, 118);
-            steps.Size = new Size(720, 114);
-            steps.Padding = new Padding(16, 14, 16, 14);
+            lead.Location = new Point(26, 60);
+            lead.Size = new Size(680, 44);
 
             lblExistingNotice = new Label();
-            lblExistingNotice.Location = new Point(24, 244);
-            lblExistingNotice.Size = new Size(720, 46);
+            lblExistingNotice.Location = new Point(26, 114);
+            lblExistingNotice.Size = new Size(680, 44);
             lblExistingNotice.ForeColor = AppConstants.OkGreen;
             lblExistingNotice.BackColor = AppConstants.OkGreenBg;
             lblExistingNotice.Padding = new Padding(12, 10, 12, 10);
             lblExistingNotice.Visible = false;
 
+            chkAutostart = new CheckBox();
+            chkAutostart.Text = "Start Print Agent automatically when Windows starts (Recommended)";
+            chkAutostart.Checked = true;
+            chkAutostart.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+            chkAutostart.Location = new Point(26, 172);
+            chkAutostart.AutoSize = true;
+
             chkDesktopShortcut = new CheckBox();
-            chkDesktopShortcut.Text = "Create a Desktop shortcut named \"FastPrint Print Agent\" (in addition to Start Menu shortcut)";
+            chkDesktopShortcut.Text = "Add FastPrint Print Agent shortcut to Desktop (Start Menu shortcut created automatically)";
             chkDesktopShortcut.Checked = true;
-            chkDesktopShortcut.Location = new Point(24, 304);
+            chkDesktopShortcut.Location = new Point(26, 204);
             chkDesktopShortcut.AutoSize = true;
 
-            lnkAdvancedInstall = new LinkLabel();
-            lnkAdvancedInstall.Text = "Change installation folder (Advanced)";
-            lnkAdvancedInstall.LinkColor = AppConstants.BrandBlue;
-            lnkAdvancedInstall.Location = new Point(24, 336);
-            lnkAdvancedInstall.AutoSize = true;
-            lnkAdvancedInstall.Click += delegate { pnlAdvancedDir.Visible = !pnlAdvancedDir.Visible; };
+            prgInstall = new ProgressBar();
+            prgInstall.Location = new Point(26, 248);
+            prgInstall.Size = new Size(680, 22);
+            prgInstall.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            prgInstall.Visible = false;
 
-            pnlAdvancedDir = new Panel();
-            pnlAdvancedDir.Location = new Point(24, 360);
-            pnlAdvancedDir.Size = new Size(720, 40);
-            pnlAdvancedDir.Visible = false;
+            lblInstallStatus = new Label();
+            lblInstallStatus.Location = new Point(26, 280);
+            lblInstallStatus.Size = new Size(680, 62);
+            lblInstallStatus.ForeColor = AppConstants.TextMuted;
+            lblInstallStatus.Visible = false;
 
-            txtInstallDir = new TextBox();
-            txtInstallDir.Text = installRootDir;
-            txtInstallDir.Location = new Point(0, 6);
-            txtInstallDir.Size = new Size(605, 26);
-
-            btnBrowseDir = MakeSecondaryButton("Browse...");
-            btnBrowseDir.Location = new Point(615, 4);
-            btnBrowseDir.Size = new Size(100, 28);
-            btnBrowseDir.Click += delegate
-            {
-                using (FolderBrowserDialog fbd = new FolderBrowserDialog())
-                {
-                    fbd.SelectedPath = txtInstallDir.Text;
-                    if (fbd.ShowDialog() == DialogResult.OK)
-                    {
-                        txtInstallDir.Text = Path.Combine(fbd.SelectedPath, "FastPrintPrintAgent");
-                        UpdateExistingInstallBanner();
-                    }
-                }
-            };
-            pnlAdvancedDir.Controls.AddRange(new Control[] { txtInstallDir, btnBrowseDir });
-
-            card.Controls.AddRange(new Control[] { h1, lead, steps, lblExistingNotice, chkDesktopShortcut, lnkAdvancedInstall, pnlAdvancedDir });
-            p.Controls.Add(card);
-            UpdateExistingInstallBanner();
-        }
-
-        private void UpdateExistingInstallBanner()
-        {
-            string rootDir = (txtInstallDir.Text ?? "").Trim();
-            Dictionary<string, object> existingDevice = AgentRuntimeHelper.ReadSafeDeviceMetadata(rootDir);
-            if (existingDevice != null)
-            {
-                lblExistingNotice.Text = "Existing shop pairing detected for \"" + AgentRuntimeHelper.GetStr(existingDevice, "shopName") + "\". Updating keeps your shop paired safely.";
-                lblExistingNotice.Visible = true;
-            }
-            else if (AgentRuntimeHelper.IsInstalledRuntimeDir(rootDir))
-            {
-                lblExistingNotice.Text = "Existing FastPrint installation found. Setup will update files cleanly without deleting your settings.";
-                lblExistingNotice.Visible = true;
-            }
-            else
-            {
-                lblExistingNotice.Visible = false;
-            }
-        }
-
-        private void BuildSysCheckPanel(Panel p)
-        {
-            Panel card = CreateWhiteCard(0, 0, 775, 430);
-            card.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
-
-            Label h1 = new Label();
-            h1.Text = "Check Windows Compatibility";
-            h1.Font = new Font("Segoe UI", 14f, FontStyle.Bold);
-            h1.Location = new Point(24, 20);
-            h1.AutoSize = true;
-
-            Label sub = new Label();
-            sub.Text = "Checking your Windows computer, print service, internet reachability, and runtime readiness.";
-            sub.ForeColor = AppConstants.TextMuted;
-            sub.Location = new Point(24, 52);
-            sub.AutoSize = true;
-
-            string[] titles = new string[]
-            {
-                "1. Windows Version (Windows 10 / 11)",
-                "2. Application Folder & Free Disk Space",
-                "3. Windows Print Spooler Service",
-                "4. FastPrint Cloud Connectivity",
-                "5. Printing Runtime (Node.js 18+)"
-            };
-            int y = 90;
-            for (int i = 0; i < 5; i++)
-            {
-                Label badge = new Label();
-                badge.Text = "Checking...";
-                badge.TextAlign = ContentAlignment.MiddleCenter;
-                badge.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
-                badge.BackColor = AppConstants.BrandBlueSoft;
-                badge.ForeColor = AppConstants.BrandBlue;
-                badge.Location = new Point(24, y);
-                badge.Size = new Size(105, 24);
-                lblChecks[i] = badge;
-
-                Label title = new Label();
-                title.Text = titles[i];
-                title.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
-                title.Location = new Point(142, y + 2);
-                title.AutoSize = true;
-
-                Label det = new Label();
-                det.Text = "Pending...";
-                det.ForeColor = AppConstants.TextMuted;
-                det.AutoEllipsis = true;
-                det.Location = new Point(142, y + 24);
-                det.Size = new Size(600, 22);
-                lblCheckDetails[i] = det;
-
-                card.Controls.Add(badge);
-                card.Controls.Add(title);
-                card.Controls.Add(det);
-                y += 56;
-            }
-
-            btnRecheckSys = MakeSecondaryButton("Re-Check System");
-            btnRecheckSys.Location = new Point(24, 376);
-            btnRecheckSys.Size = new Size(150, 32);
-            btnRecheckSys.Click += delegate { RunSystemCompatibilityChecks(); };
-
-            lnkSpoolerHelp = new LinkLabel();
-            lnkSpoolerHelp.Text = "Open Windows Services (if Print Spooler is stopped)";
-            lnkSpoolerHelp.LinkColor = AppConstants.BrandBlue;
-            lnkSpoolerHelp.Location = new Point(190, 384);
-            lnkSpoolerHelp.AutoSize = true;
-            lnkSpoolerHelp.Visible = false;
-            lnkSpoolerHelp.Click += delegate
-            {
-                try { Process.Start(new ProcessStartInfo("services.msc") { UseShellExecute = true }); } catch { }
-            };
-
-            card.Controls.AddRange(new Control[] { h1, sub, btnRecheckSys, lnkSpoolerHelp });
-            p.Controls.Add(card);
-        }
-
-        private void RunSystemCompatibilityChecks()
-        {
-            installRootDir = (txtInstallDir.Text ?? "").Trim();
-            if (string.IsNullOrEmpty(installRootDir)) installRootDir = AgentRuntimeHelper.DefaultInstallRoot();
-            appRuntimeDir = AgentRuntimeHelper.TargetAppSubDir(installRootDir);
-
-            btnRecheckSys.Enabled = false;
-            btnNext.Enabled = false;
-            lnkSpoolerHelp.Visible = false;
-            for (int i = 0; i < 5; i++)
-            {
-                lblChecks[i].Text = "Checking...";
-                lblChecks[i].BackColor = AppConstants.BrandBlueSoft;
-                lblChecks[i].ForeColor = AppConstants.BrandBlue;
-                lblCheckDetails[i].Text = "Checking...";
-            }
-
-            ThreadPool.QueueUserWorkItem(delegate
-            {
-                bool osOk = Environment.OSVersion.Platform == PlatformID.Win32NT && Environment.OSVersion.Version.Major >= 10;
-                string arch = Environment.Is64BitOperatingSystem ? "64-bit" : "32-bit";
-                SetCheckRow(0, osOk ? "PASS" : "WARN", osOk ? AppConstants.OkGreen : AppConstants.WarnAmber, osOk ? AppConstants.OkGreenBg : AppConstants.WarnAmberBg,
-                    "Windows " + (Environment.OSVersion.Version.Build >= 22000 ? "11" : "10") + " (" + arch + ", build " + Environment.OSVersion.Version.Build + ")");
-
-                bool diskOk = false;
-                string diskDetail = "";
-                try
-                {
-                    string root = Path.GetPathRoot(Path.GetFullPath(installRootDir));
-                    DriveInfo di = new DriveInfo(root);
-                    long freeMb = di.AvailableFreeSpace / (1024 * 1024);
-                    diskOk = freeMb >= 150;
-                    diskDetail = freeMb >= 150
-                        ? "Ready (" + freeMb + " MB free, standard user writable)"
-                        : "Low disk space (" + freeMb + " MB free — at least 150 MB recommended)";
-                }
-                catch (Exception ex)
-                {
-                    diskDetail = "Cannot access selected location: " + ex.Message;
-                }
-                SetCheckRow(1, diskOk ? "PASS" : "FAIL", diskOk ? AppConstants.OkGreen : AppConstants.ErrRed, diskOk ? AppConstants.OkGreenBg : AppConstants.ErrRedBg, diskDetail);
-
-                string spoolSt;
-                bool spoolOk = AgentRuntimeHelper.CheckSpoolerRunning(out spoolSt);
-                SetCheckRow(2, spoolOk ? "RUNNING" : "ATTENTION", spoolOk ? AppConstants.OkGreen : AppConstants.WarnAmber, spoolOk ? AppConstants.OkGreenBg : AppConstants.WarnAmberBg,
-                    spoolOk ? "Print Spooler is running cleanly" : "Print Spooler is " + spoolSt + " — start 'Print Spooler' in Services before physical printing");
-
-                int httpCode;
-                string gwErr;
-                bool gwOk = AgentRuntimeHelper.CheckGatewayHealth(out httpCode, out gwErr);
-                SetCheckRow(3, gwOk ? "ONLINE" : "WARNING", gwOk ? AppConstants.OkGreen : AppConstants.WarnAmber, gwOk ? AppConstants.OkGreenBg : AppConstants.WarnAmberBg,
-                    gwOk ? "Connected cleanly to FastPrint Cloud (HTTP " + httpCode + ")" : "Could not reach FastPrint Cloud (" + gwErr + ") — connect internet before pairing");
-
-                NodeRuntimeInfo found = AgentRuntimeHelper.FindNodeRuntime();
-                nodeInfo = found;
-                if (found.Found)
-                {
-                    SetCheckRow(4, "READY", AppConstants.OkGreen, AppConstants.OkGreenBg,
-                        "Compatible runtime already installed (" + found.Version + ")");
-                }
-                else
-                {
-                    SetCheckRow(4, "AUTO SETUP", AppConstants.BrandBlue, AppConstants.BrandBlueSoft,
-                        "Will install verified Node.js v22 LTS automatically (no manual steps required)");
-                }
-
-                SafeUi(delegate
-                {
-                    btnRecheckSys.Enabled = true;
-                    btnNext.Enabled = diskOk;
-                    lnkSpoolerHelp.Visible = !spoolOk;
-                });
-            });
-        }
-
-        private void SetCheckRow(int idx, string badge, Color fg, Color bg, string detail)
-        {
-            SafeUi(delegate
-            {
-                lblChecks[idx].Text = badge;
-                lblChecks[idx].ForeColor = fg;
-                lblChecks[idx].BackColor = bg;
-                lblCheckDetails[idx].Text = detail;
-            });
-        }
-
-        private void BuildInstallPanel(Panel p)
-        {
-            Panel card = CreateWhiteCard(0, 0, 775, 430);
-            card.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
-
-            Label h1 = new Label();
-            h1.Text = "Install Required Components";
-            h1.Font = new Font("Segoe UI", 14f, FontStyle.Bold);
-            h1.Location = new Point(24, 20);
-            h1.AutoSize = true;
-
-            lblSetupStatus = new Label();
-            lblSetupStatus.Text = "Setting up FastPrint Print Agent automatically...";
-            lblSetupStatus.ForeColor = AppConstants.TextMuted;
-            lblSetupStatus.Location = new Point(24, 54);
-            lblSetupStatus.Size = new Size(720, 24);
-
-            prgSetup = new ProgressBar();
-            prgSetup.Location = new Point(24, 84);
-            prgSetup.Size = new Size(720, 22);
-            prgSetup.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-
-            string[] taskNames = new string[]
-            {
-                "1. Prepare application folder & preserve existing shop pairing",
-                "2. Set up Node.js v22 LTS printing runtime automatically",
-                "3. Install & verify local printing modules",
-                "4. Install Control Center & Start Menu shortcut"
-            };
-            int iy = 122;
-            for (int i = 0; i < 4; i++)
-            {
-                Label row = new Label();
-                row.Text = "[ ]  " + taskNames[i];
-                row.Tag = taskNames[i];
-                row.Font = new Font("Segoe UI", 9.5f);
-                row.Location = new Point(24, iy);
-                row.Size = new Size(720, 26);
-                lblInstallItems[i] = row;
-                card.Controls.Add(row);
-                iy += 32;
-            }
-
-            btnToggleInstallDetails = MakeSecondaryButton("Show Technical Details");
-            btnToggleInstallDetails.Location = new Point(24, 258);
-            btnToggleInstallDetails.Size = new Size(175, 28);
-            btnToggleInstallDetails.Click += delegate
-            {
-                txtSetupLog.Visible = !txtSetupLog.Visible;
-                btnToggleInstallDetails.Text = txtSetupLog.Visible ? "Hide Technical Details" : "Show Technical Details";
-            };
-
-            txtSetupLog = new TextBox();
-            txtSetupLog.Multiline = true;
-            txtSetupLog.ReadOnly = true;
-            txtSetupLog.ScrollBars = ScrollBars.Vertical;
-            txtSetupLog.Font = new Font("Consolas", 8.5f);
-            txtSetupLog.BackColor = Color.FromArgb(248, 250, 252);
-            txtSetupLog.Location = new Point(24, 292);
-            txtSetupLog.Size = new Size(720, 80);
-            txtSetupLog.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
-            txtSetupLog.Visible = false;
-
-            btnRetryInstall = MakePrimaryButton("Retry Setup");
-            btnRetryInstall.Location = new Point(24, 380);
-            btnRetryInstall.Size = new Size(130, 32);
-            btnRetryInstall.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+            btnRetryInstall = MakePrimaryButton("Try Again");
+            btnRetryInstall.Location = new Point(26, 348);
+            btnRetryInstall.Size = new Size(125, 32);
             btnRetryInstall.Visible = false;
-            btnRetryInstall.Click += delegate { RunSetupInstallation(); };
+            btnRetryInstall.Click += delegate { RunAutomaticInstall(); };
 
-            btnBrowseNode = MakeSecondaryButton("Locate Existing node.exe...");
-            btnBrowseNode.Location = new Point(164, 380);
-            btnBrowseNode.Size = new Size(205, 32);
-            btnBrowseNode.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
-            btnBrowseNode.Visible = false;
-            btnBrowseNode.Click += delegate
+            btnLocateNode = MakeSecondaryButton("Locate Existing node.exe...");
+            btnLocateNode.Location = new Point(160, 348);
+            btnLocateNode.Size = new Size(195, 32);
+            btnLocateNode.Visible = false;
+            btnLocateNode.Click += delegate
             {
                 using (OpenFileDialog ofd = new OpenFileDialog())
                 {
@@ -1644,261 +1412,213 @@ namespace FastPrintAgentApp
                     {
                         string dir = Path.GetDirectoryName(ofd.FileName);
                         Environment.SetEnvironmentVariable("PATH", dir + ";" + Environment.GetEnvironmentVariable("PATH"));
-                        RunSetupInstallation();
+                        RunAutomaticInstall();
                     }
                 }
             };
 
-            card.Controls.AddRange(new Control[] { h1, lblSetupStatus, prgSetup, btnToggleInstallDetails, txtSetupLog, btnRetryInstall, btnBrowseNode });
-            p.Controls.Add(card);
-        }
-
-        private void SetInstallRowState(int idx, string prefix, Color c)
-        {
-            SafeUi(delegate
+            lnkSpoolerFix = new LinkLabel();
+            lnkSpoolerFix.Text = "Open Windows Services to start Print Spooler";
+            lnkSpoolerFix.LinkColor = AppConstants.BrandBlue;
+            lnkSpoolerFix.Location = new Point(366, 355);
+            lnkSpoolerFix.AutoSize = true;
+            lnkSpoolerFix.Visible = false;
+            lnkSpoolerFix.Click += delegate
             {
-                string labelText = lblInstallItems[idx].Tag as string;
-                lblInstallItems[idx].Text = prefix + "  " + labelText;
-                lblInstallItems[idx].ForeColor = c;
+                try { Process.Start(new ProcessStartInfo("services.msc") { UseShellExecute = true }); } catch { }
+            };
+
+            Label verFoot = new Label();
+            verFoot.Text = "FastPrint v" + BuildMeta.Version + "  (" + BuildMeta.BuildId + ")";
+            verFoot.ForeColor = AppConstants.TextMuted;
+            verFoot.Font = new Font("Segoe UI", 8f);
+            verFoot.Location = new Point(26, 372);
+            verFoot.AutoSize = true;
+
+            card.Controls.AddRange(new Control[]
+            {
+                h1, lead, lblExistingNotice, chkAutostart, chkDesktopShortcut,
+                prgInstall, lblInstallStatus, btnRetryInstall, btnLocateNode, lnkSpoolerFix, verFoot
             });
+            p.Controls.Add(card);
+            RefreshUpgradeNotice();
         }
 
-        private void AppendSetupLog(string line)
+        private void RefreshUpgradeNotice()
         {
-            if (string.IsNullOrEmpty(line)) return;
-            string safe = AgentRuntimeHelper.ScrubSecrets(line);
-            SafeUi(delegate { txtSetupLog.AppendText(safe + "\r\n"); });
+            Dictionary<string, object> existingDevice = AgentRuntimeHelper.ReadSafeDeviceMetadata(installRootDir);
+            if (existingDevice != null)
+            {
+                lblExistingNotice.Text = "Existing shop \"" + AgentRuntimeHelper.GetStr(existingDevice, "shopName") + "\" detected — updating keeps your pairing and saved PDFs intact.";
+                lblExistingNotice.Visible = true;
+            }
+            else if (AgentRuntimeHelper.IsInstalledRuntimeDir(installRootDir))
+            {
+                lblExistingNotice.Text = "Existing installation detected — setup will update safely without removing your settings.";
+                lblExistingNotice.Visible = true;
+            }
+            else
+            {
+                lblExistingNotice.Visible = false;
+            }
         }
 
-        private void RunSetupInstallation()
+        private void RunAutomaticInstall()
         {
-            if (setupBusy) return;
-            setupBusy = true;
-            setupDone = false;
-            btnRetryInstall.Visible = false;
-            btnBrowseNode.Visible = false;
-            btnBack.Enabled = false;
+            if (installBusy) return;
+            installBusy = true;
+            installDone = false;
             btnNext.Enabled = false;
-            txtSetupLog.Clear();
-            prgSetup.Value = 8;
-            lblSetupStatus.ForeColor = AppConstants.TextMuted;
-            lblSetupStatus.Text = "Preparing FastPrint installation...";
-            for (int i = 0; i < 4; i++) SetInstallRowState(i, "[ ]", AppConstants.TextMuted);
+            chkAutostart.Enabled = false;
+            chkDesktopShortcut.Enabled = false;
+            btnRetryInstall.Visible = false;
+            btnLocateNode.Visible = false;
+            lnkSpoolerFix.Visible = false;
+            prgInstall.Visible = true;
+            prgInstall.Value = 8;
+            lblInstallStatus.Visible = true;
+            lblInstallStatus.ForeColor = AppConstants.TextMuted;
+            lblInstallStatus.Text = "Checking Windows compatibility...";
 
+            bool wantAutoStart = chkAutostart.Checked;
             bool wantDesktop = chkDesktopShortcut.Checked;
             string rootTarget = installRootDir;
             string appTarget = AgentRuntimeHelper.TargetAppSubDir(rootTarget);
-            appRuntimeDir = appTarget;
 
             ThreadPool.QueueUserWorkItem(delegate
             {
                 try
                 {
-                    SetInstallRowState(0, "[...]", AppConstants.BrandBlue);
-                    AgentRuntimeHelper.MigratePreservedConfigToAppDir(rootTarget, setupSourceDir, AppendSetupLog);
-                    AgentRuntimeHelper.ExtractEmbeddedRuntime(appTarget, AppendSetupLog);
-                    SetInstallRowState(0, "[OK]", AppConstants.OkGreen);
-                    SafeUi(delegate { prgSetup.Value = 25; lblSetupStatus.Text = "Checking printing runtime (Node.js 18+)..."; });
+                    if (Environment.OSVersion.Platform != PlatformID.Win32NT || Environment.OSVersion.Version.Major < 10)
+                    {
+                        throw new InvalidOperationException("Windows 10 or Windows 11 is required.");
+                    }
+                    string spoolSt;
+                    bool spoolOk = AgentRuntimeHelper.CheckSpoolerRunning(out spoolSt);
+                    SafeUi(delegate
+                    {
+                        prgInstall.Value = 20;
+                        lblInstallStatus.Text = spoolOk
+                            ? "Preparing FastPrint files..."
+                            : "Note: Windows Print Spooler is currently " + spoolSt + ". Installing FastPrint now...";
+                        if (!spoolOk) lnkSpoolerFix.Visible = true;
+                    });
 
-                    SetInstallRowState(1, "[...]", AppConstants.BrandBlue);
+                    AgentRuntimeHelper.MigratePreservedConfigToAppDir(rootTarget, setupSourceDir, null);
+                    AgentRuntimeHelper.ExtractEmbeddedRuntime(appTarget, null);
+                    SafeUi(delegate { prgInstall.Value = 35; lblInstallStatus.Text = "Preparing printing runtime automatically..."; });
+
                     NodeRuntimeInfo found = AgentRuntimeHelper.FindNodeRuntime();
                     if (!found.Found)
                     {
-                        SafeUi(delegate { lblSetupStatus.Text = "Downloading & verifying Node.js v22 LTS automatically..."; });
-                        try
+                        found = AgentRuntimeHelper.InstallPortableNodeLts(null, delegate(int pct)
                         {
-                            found = AgentRuntimeHelper.InstallPortableNodeLts(AppendSetupLog, delegate(int pct)
-                            {
-                                SafeUi(delegate { prgSetup.Value = Math.Min(58, 25 + (pct * 33 / 100)); });
-                            });
-                        }
-                        catch (Exception dlEx)
-                        {
-                            AppendSetupLog("Direct Node.js download unavailable: " + dlEx.Message);
-                            if (Directory.Exists(AgentRuntimeHelper.PortableNodeRoot()))
-                            {
-                                try { Directory.Delete(AgentRuntimeHelper.PortableNodeRoot(), true); } catch { }
-                            }
-                            throw new InvalidOperationException("Could not set up Node.js automatically. Check your internet connection or click 'Locate Existing node.exe...' if Node.js is already on this PC. (" + dlEx.Message + ")");
-                        }
-                    }
-                    else
-                    {
-                        AppendSetupLog("Using existing Node.js " + found.Version);
+                            SafeUi(delegate { prgInstall.Value = Math.Min(65, 35 + (pct * 30 / 100)); });
+                        });
                     }
                     nodeInfo = found;
-                    SetInstallRowState(1, "[OK]", AppConstants.OkGreen);
-                    SafeUi(delegate { prgSetup.Value = 62; lblSetupStatus.Text = "Installing local printing modules..."; });
+                    SafeUi(delegate { prgInstall.Value = 70; lblInstallStatus.Text = "Installing printing components..."; });
 
-                    SetInstallRowState(2, "[...]", AppConstants.BrandBlue);
-                    AgentRuntimeHelper.InstallOrVerifyDependencies(appTarget, nodeInfo, AppendSetupLog);
-                    SetInstallRowState(2, "[OK]", AppConstants.OkGreen);
-                    SafeUi(delegate { prgSetup.Value = 88; lblSetupStatus.Text = "Creating Control Center app & Start Menu shortcut..."; });
+                    AgentRuntimeHelper.InstallOrVerifyDependencies(appTarget, nodeInfo, null);
+                    SafeUi(delegate { prgInstall.Value = 90; lblInstallStatus.Text = "Finishing setup & creating Start Menu shortcut..."; });
 
-                    SetInstallRowState(3, "[...]", AppConstants.BrandBlue);
                     string managerExe = AgentRuntimeHelper.CopySelfAsManagerExe(rootTarget);
                     AgentRuntimeHelper.CreateAppShortcuts(managerExe, rootTarget, wantDesktop);
-                    SetInstallRowState(3, "[OK]", AppConstants.OkGreen);
+                    AgentRuntimeHelper.SetAutoStartEnabled(managerExe, rootTarget, wantAutoStart);
+                    AgentRuntimeHelper.RegisterUninstallEntry(managerExe, rootTarget);
 
-                    setupDone = true;
+                    installDone = true;
                     SafeUi(delegate
                     {
-                        prgSetup.Value = 100;
-                        lblSetupStatus.ForeColor = AppConstants.OkGreen;
-                        lblSetupStatus.Text = "All required components installed cleanly! Click Continue.";
-                        btnBack.Enabled = true;
+                        prgInstall.Value = 100;
+                        lblInstallStatus.ForeColor = AppConstants.OkGreen;
+                        lblInstallStatus.Text = "FastPrint installed cleanly! Continuing to shop pairing...";
                         btnNext.Enabled = true;
+                        ShowStep(1);
                     });
                 }
                 catch (Exception ex)
                 {
-                    AppendSetupLog("[ERROR] " + ex.Message);
                     SafeUi(delegate
                     {
-                        lblSetupStatus.ForeColor = AppConstants.ErrRed;
-                        lblSetupStatus.Text = ex.Message;
+                        lblInstallStatus.ForeColor = AppConstants.ErrRed;
+                        lblInstallStatus.Text = ex.Message;
                         btnRetryInstall.Visible = true;
-                        btnBrowseNode.Visible = true;
-                        txtSetupLog.Visible = true;
-                        btnToggleInstallDetails.Text = "Hide Technical Details";
-                        btnBack.Enabled = true;
-                        btnNext.Enabled = false;
+                        btnLocateNode.Visible = true;
+                        chkAutostart.Enabled = true;
+                        chkDesktopShortcut.Enabled = true;
+                        btnNext.Enabled = true;
                     });
                 }
                 finally
                 {
-                    setupBusy = false;
+                    installBusy = false;
                 }
             });
         }
 
-        private void BuildConfigurePanel(Panel p)
-        {
-            Panel card = CreateWhiteCard(0, 0, 775, 430);
-            card.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
-
-            Label h1 = new Label();
-            h1.Text = "Configure Print Agent";
-            h1.Font = new Font("Segoe UI", 14f, FontStyle.Bold);
-            h1.Location = new Point(24, 22);
-            h1.AutoSize = true;
-
-            Label sub = new Label();
-            sub.Text = "Choose how FastPrint Print Agent should appear and run on this shop computer.";
-            sub.ForeColor = AppConstants.TextMuted;
-            sub.Location = new Point(24, 54);
-            sub.AutoSize = true;
-
-            Label lblPc = new Label();
-            lblPc.Text = "Shop Computer Name (displayed in your FastPrint Dashboard):";
-            lblPc.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
-            lblPc.Location = new Point(24, 96);
-            lblPc.AutoSize = true;
-
-            txtConfigDeviceName = new TextBox();
-            txtConfigDeviceName.Text = Environment.MachineName;
-            txtConfigDeviceName.Font = new Font("Segoe UI", 10.5f);
-            txtConfigDeviceName.Location = new Point(24, 122);
-            txtConfigDeviceName.Size = new Size(340, 28);
-
-            chkConfigAutostart = new CheckBox();
-            chkConfigAutostart.Text = "Start Print Agent automatically when Windows signs in (Recommended — no Admin required)";
-            chkConfigAutostart.Checked = true;
-            chkConfigAutostart.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
-            chkConfigAutostart.Location = new Point(24, 174);
-            chkConfigAutostart.AutoSize = true;
-
-            chkConfigTray = new CheckBox();
-            chkConfigTray.Text = "Run cleanly in Windows system tray when Control Center window is closed";
-            chkConfigTray.Checked = true;
-            chkConfigTray.Location = new Point(24, 208);
-            chkConfigTray.AutoSize = true;
-
-            lblConfigPathSummary = new Label();
-            lblConfigPathSummary.BackColor = AppConstants.BrandBlueSoft;
-            lblConfigPathSummary.ForeColor = AppConstants.TextDark;
-            lblConfigPathSummary.Location = new Point(24, 256);
-            lblConfigPathSummary.Size = new Size(720, 88);
-            lblConfigPathSummary.Padding = new Padding(14, 12, 14, 12);
-
-            card.Controls.AddRange(new Control[]
-            {
-                h1, sub, lblPc, txtConfigDeviceName, chkConfigAutostart, chkConfigTray, lblConfigPathSummary
-            });
-            p.Controls.Add(card);
-        }
-
-        private void RefreshConfigureSummary()
-        {
-            lblConfigPathSummary.Text =
-                "Application Folder: " + installRootDir + "\r\n" +
-                "Start Menu Shortcut: \"FastPrint Print Agent\"\r\n" +
-                "Internal runtime & credentials are kept safely inside the application directory — you never need to edit config files manually.";
-        }
-
         private void BuildPairPanel(Panel p)
         {
-            Panel card = CreateWhiteCard(0, 0, 775, 430);
+            Panel card = CreateWhiteCard(0, 0, 740, 396);
             card.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
 
             Label h1 = new Label();
             h1.Text = "Enter Shop Pairing Code";
-            h1.Font = new Font("Segoe UI", 14f, FontStyle.Bold);
-            h1.Location = new Point(24, 20);
+            h1.Font = new Font("Segoe UI", 15f, FontStyle.Bold);
+            h1.Location = new Point(26, 22);
             h1.AutoSize = true;
 
             Label guide = new Label();
             guide.Text = "1. Open FastPrint Owner Dashboard -> Print Settings -> Connect a Windows PC.\r\n" +
                          "2. Click 'Generate Pairing Code' (1-time code, valid for 10 minutes).\r\n" +
-                         "3. Enter the code below. No Firebase or Supabase secrets are stored on this PC.";
+                         "3. Enter the code below and click Connect Shop.";
             guide.BackColor = AppConstants.BrandBlueSoft;
-            guide.Location = new Point(24, 56);
-            guide.Size = new Size(720, 68);
-            guide.Padding = new Padding(12, 10, 12, 10);
+            guide.Location = new Point(26, 60);
+            guide.Size = new Size(680, 70);
+            guide.Padding = new Padding(14, 10, 14, 10);
 
             Button btnOpenDash = MakeSecondaryButton("Open FastPrint Dashboard");
-            btnOpenDash.Location = new Point(540, 134);
-            btnOpenDash.Size = new Size(204, 30);
+            btnOpenDash.Location = new Point(512, 140);
+            btnOpenDash.Size = new Size(194, 30);
             btnOpenDash.Click += delegate { TryOpenUrl(AppConstants.DashboardUrl); };
 
             pnlAlreadyPaired = new Panel();
             pnlAlreadyPaired.BackColor = AppConstants.OkGreenBg;
-            pnlAlreadyPaired.Location = new Point(24, 134);
-            pnlAlreadyPaired.Size = new Size(504, 48);
+            pnlAlreadyPaired.Location = new Point(26, 140);
+            pnlAlreadyPaired.Size = new Size(476, 48);
             pnlAlreadyPaired.Visible = false;
 
             lblPairedInfo = new Label();
             lblPairedInfo.ForeColor = AppConstants.OkGreen;
-            lblPairedInfo.Location = new Point(10, 6);
-            lblPairedInfo.Size = new Size(340, 36);
+            lblPairedInfo.Location = new Point(12, 6);
+            lblPairedInfo.Size = new Size(315, 36);
 
-            btnKeepPairing = MakeSecondaryButton("Keep Existing Shop");
-            btnKeepPairing.Location = new Point(358, 9);
-            btnKeepPairing.Size = new Size(134, 30);
-            btnKeepPairing.Click += delegate { pairOk = true; ShowStep(5); };
-            pnlAlreadyPaired.Controls.Add(lblPairedInfo);
-            pnlAlreadyPaired.Controls.Add(btnKeepPairing);
+            btnKeepPairing = MakePrimaryButton("Use Existing");
+            btnKeepPairing.Location = new Point(338, 9);
+            btnKeepPairing.Size = new Size(126, 30);
+            btnKeepPairing.Click += delegate { pairOk = true; ShowStep(2); };
+            pnlAlreadyPaired.Controls.AddRange(new Control[] { lblPairedInfo, btnKeepPairing });
 
             Label lblCode = new Label();
-            lblCode.Text = "1-Time Pairing Code (e.g. FP-ABCD-EFGH):";
+            lblCode.Text = "Shop Pairing Code (e.g. FP-ABCD-EFGH):";
             lblCode.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
-            lblCode.Location = new Point(24, 200);
+            lblCode.Location = new Point(26, 206);
             lblCode.AutoSize = true;
 
             txtPairCode = new TextBox();
             txtPairCode.Font = new Font("Consolas", 14f, FontStyle.Bold);
             txtPairCode.CharacterCasing = CharacterCasing.Upper;
-            txtPairCode.Location = new Point(24, 226);
+            txtPairCode.Location = new Point(26, 232);
             txtPairCode.Size = new Size(320, 34);
 
-            btnPairNow = MakePrimaryButton("Connect & Pair PC");
-            btnPairNow.Location = new Point(362, 225);
-            btnPairNow.Size = new Size(175, 36);
+            btnPairNow = MakePrimaryButton("Connect Shop");
+            btnPairNow.Location = new Point(362, 231);
+            btnPairNow.Size = new Size(165, 36);
             btnPairNow.Click += delegate { ExecutePairing(); };
 
             lblPairStatus = new Label();
-            lblPairStatus.Location = new Point(24, 278);
-            lblPairStatus.Size = new Size(720, 108);
+            lblPairStatus.Location = new Point(26, 284);
+            lblPairStatus.Size = new Size(680, 92);
             lblPairStatus.Padding = new Padding(12);
             lblPairStatus.Visible = false;
 
@@ -1931,23 +1651,21 @@ namespace FastPrintAgentApp
         private void ExecutePairing()
         {
             string code = Regex.Replace((txtPairCode.Text ?? "").Trim().ToUpperInvariant(), @"\s+", "");
-            string devName = (txtConfigDeviceName.Text ?? "").Trim();
-            if (string.IsNullOrEmpty(devName)) devName = Environment.MachineName;
             if (!Regex.IsMatch(code, @"^[A-Z0-9-]{6,24}$"))
             {
-                ShowPairMsg("Please enter a valid 1-time Pairing Code from your Owner Dashboard (for example FP-ABCD-EFGH).", false);
+                ShowPairMsg("Please enter a valid 1-time Shop Pairing Code (for example FP-ABCD-EFGH).", false);
                 return;
             }
             if (nodeInfo == null || !nodeInfo.Found) nodeInfo = AgentRuntimeHelper.FindNodeRuntime();
             if (nodeInfo == null || !nodeInfo.Found)
             {
-                ShowPairMsg("Printing runtime not found. Go Back to Step 3 and verify setup.", false);
+                ShowPairMsg("Setup files are incomplete. Go Back and click Install FastPrint.", false);
                 return;
             }
 
             btnPairNow.Enabled = false;
             btnNext.Enabled = false;
-            ShowPairMsg("Verifying pairing code with FastPrint Cloud...", true);
+            ShowPairMsg("Connecting to your FastPrint shop...", true);
 
             ThreadPool.QueueUserWorkItem(delegate
             {
@@ -1956,18 +1674,18 @@ namespace FastPrintAgentApp
                     string workApp = AgentRuntimeHelper.ResolveRuntimeAppDir(installRootDir);
                     string args = AgentRuntimeHelper.CmdQuote(Path.Combine(workApp, "agent.js")) +
                                   " --pair " + AgentRuntimeHelper.CmdQuote(code) +
-                                  " --pair-only --name " + AgentRuntimeHelper.CmdQuote(devName);
+                                  " --pair-only --name " + AgentRuntimeHelper.CmdQuote(Environment.MachineName);
                     ProcessExecResult res = AgentRuntimeHelper.RunProcess(nodeInfo.NodeExe, args, workApp, null, null, 30000);
                     if (res.ExitCode != 0)
                     {
                         string rawErr = AgentRuntimeHelper.ScrubSecrets((res.Stderr + "\n" + res.Stdout).Trim());
                         string friendly = AgentRuntimeHelper.FirstHelpfulLine(rawErr);
                         if (Regex.IsMatch(rawErr, @"expired", RegexOptions.IgnoreCase))
-                            friendly = "This pairing code has expired (codes last 10 minutes). Click 'Open FastPrint Dashboard', generate a new code, and paste it here.";
+                            friendly = "This pairing code has expired (codes last 10 minutes). Generate a fresh code in Owner Dashboard -> Print Settings.";
                         else if (Regex.IsMatch(rawErr, @"invalid|not found|used", RegexOptions.IgnoreCase))
-                            friendly = "Invalid or already-used pairing code. Check for typos or generate a fresh code in Owner Dashboard -> Print Settings.";
+                            friendly = "Invalid or already-used pairing code. Generate a new code in Owner Dashboard -> Print Settings.";
                         else if (Regex.IsMatch(rawErr, @"ENOTFOUND|ETIMEDOUT|fetch failed|ECONNREFUSED|network", RegexOptions.IgnoreCase))
-                            friendly = "Could not reach FastPrint Cloud due to a network/internet interruption. Verify your Wi-Fi/internet connection and retry.";
+                            friendly = "No internet connection or blocked network. Connect to Wi-Fi/internet and retry.";
                         SafeUi(delegate
                         {
                             btnPairNow.Enabled = true;
@@ -1984,7 +1702,7 @@ namespace FastPrintAgentApp
                         btnPairNow.Enabled = true;
                         btnNext.Enabled = true;
                         RefreshExistingPairingCard();
-                        ShowPairMsg("Paired successfully with \"" + shopTitle + "\"! Click Continue to check your printers.", true);
+                        ShowPairMsg("Connected to \"" + shopTitle + "\"! Click Next to check your printers.", true);
                     });
                 }
                 catch (Exception ex)
@@ -2008,46 +1726,39 @@ namespace FastPrintAgentApp
 
         private void BuildPrinterWizardPanel(Panel p)
         {
-            Panel card = CreateWhiteCard(0, 0, 775, 430);
+            Panel card = CreateWhiteCard(0, 0, 740, 396);
             card.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
 
             Label h1 = new Label();
-            h1.Text = "Detect Available Printers";
-            h1.Font = new Font("Segoe UI", 14f, FontStyle.Bold);
-            h1.Location = new Point(24, 18);
+            h1.Text = "Select or Verify Printer";
+            h1.Font = new Font("Segoe UI", 15f, FontStyle.Bold);
+            h1.Location = new Point(26, 20);
             h1.AutoSize = true;
 
             Label sub = new Label();
-            sub.Text = "Select an installed USB or Network printer below to verify with Test Print (or use Save as PDF anytime).";
+            sub.Text = "Choose a connected USB or network printer to run a quick Test Print (optional), or finish setup now.\r\nYou can set your default shop Printer Output (or Save as PDF) in Owner Dashboard -> Print Settings.";
             sub.ForeColor = AppConstants.TextMuted;
-            sub.Location = new Point(24, 48);
-            sub.AutoSize = true;
+            sub.Location = new Point(26, 54);
+            sub.Size = new Size(680, 38);
 
-            lvWizardPrinters = CreatePrintersListView(24, 80, 720, 224);
+            lvWizardPrinters = CreatePrintersListView(26, 100, 680, 190);
             lvWizardPrinters.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
 
-            btnWizardRefreshPrinters = MakeSecondaryButton("Refresh Printers");
-            btnWizardRefreshPrinters.Location = new Point(24, 316);
-            btnWizardRefreshPrinters.Size = new Size(140, 30);
+            btnWizardRefreshPrinters = MakeSecondaryButton("Refresh");
+            btnWizardRefreshPrinters.Location = new Point(26, 302);
+            btnWizardRefreshPrinters.Size = new Size(105, 30);
             btnWizardRefreshPrinters.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
-            btnWizardRefreshPrinters.Click += delegate { LoadPrintersInto(lvWizardPrinters, chkWizardShowVirtual.Checked, lblWizardPrinterStatus); };
+            btnWizardRefreshPrinters.Click += delegate { LoadPrintersInto(lvWizardPrinters, false, lblWizardPrinterStatus); };
 
-            btnWizardTestPrint = MakePrimaryButton("Test Print Selected");
-            btnWizardTestPrint.Location = new Point(174, 316);
+            btnWizardTestPrint = MakePrimaryButton("Test Print (Optional)");
+            btnWizardTestPrint.Location = new Point(140, 302);
             btnWizardTestPrint.Size = new Size(165, 30);
             btnWizardTestPrint.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
             btnWizardTestPrint.Click += delegate { RunTestPrintFromList(lvWizardPrinters, lblWizardPrinterStatus, btnWizardTestPrint); };
 
-            chkWizardShowVirtual = new CheckBox();
-            chkWizardShowVirtual.Text = "Show virtual printers (Microsoft Print to PDF, OneNote)";
-            chkWizardShowVirtual.Location = new Point(352, 321);
-            chkWizardShowVirtual.AutoSize = true;
-            chkWizardShowVirtual.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
-            chkWizardShowVirtual.CheckedChanged += delegate { LoadPrintersInto(lvWizardPrinters, chkWizardShowVirtual.Checked, lblWizardPrinterStatus); };
-
             lblWizardPrinterStatus = new Label();
-            lblWizardPrinterStatus.Location = new Point(24, 358);
-            lblWizardPrinterStatus.Size = new Size(720, 50);
+            lblWizardPrinterStatus.Location = new Point(26, 340);
+            lblWizardPrinterStatus.Size = new Size(680, 44);
             lblWizardPrinterStatus.Padding = new Padding(10);
             lblWizardPrinterStatus.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             lblWizardPrinterStatus.Visible = false;
@@ -2055,43 +1766,40 @@ namespace FastPrintAgentApp
             card.Controls.AddRange(new Control[]
             {
                 h1, sub, lvWizardPrinters,
-                btnWizardRefreshPrinters, btnWizardTestPrint, chkWizardShowVirtual, lblWizardPrinterStatus
+                btnWizardRefreshPrinters, btnWizardTestPrint, lblWizardPrinterStatus
             });
             p.Controls.Add(card);
         }
 
         private void BuildFinishPanel(Panel p)
         {
-            Panel card = CreateWhiteCard(0, 0, 775, 430);
+            Panel card = CreateWhiteCard(0, 0, 740, 396);
             card.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
 
             Label h1 = new Label();
-            h1.Text = "Setup Complete — FastPrint Print Agent Is Ready!";
-            h1.Font = new Font("Segoe UI", 15f, FontStyle.Bold);
+            h1.Text = "FastPrint Is Ready!";
+            h1.Font = new Font("Segoe UI", 16f, FontStyle.Bold);
             h1.ForeColor = AppConstants.OkGreen;
-            h1.Location = new Point(24, 26);
+            h1.Location = new Point(26, 26);
             h1.AutoSize = true;
 
             lblFinishSummary = new Label();
             lblFinishSummary.BackColor = AppConstants.OkGreenBg;
             lblFinishSummary.ForeColor = AppConstants.TextDark;
-            lblFinishSummary.Location = new Point(24, 72);
-            lblFinishSummary.Size = new Size(720, 155);
+            lblFinishSummary.Location = new Point(26, 74);
+            lblFinishSummary.Size = new Size(680, 140);
             lblFinishSummary.Padding = new Padding(16, 14, 16, 14);
 
             Label nextNote = new Label();
-            nextNote.Text = "Next Step in Your Browser:\r\n" +
-                            "1. Open your FastPrint Owner Dashboard -> Print Settings.\r\n" +
-                            "2. Select your desired printer under \"Printer Output\" (or Save as PDF) and click Save Selected Printer.\r\n" +
-                            "3. Paid customer orders will now route cleanly through this computer.";
+            nextNote.Text = "Open your FastPrint Owner Dashboard -> Print Settings to confirm which printer handles customer orders (or Save as PDF).\r\nYour Print Agent will start automatically as soon as you click Finish.";
             nextNote.BackColor = AppConstants.BrandBlueSoft;
-            nextNote.Location = new Point(24, 244);
-            nextNote.Size = new Size(720, 96);
-            nextNote.Padding = new Padding(16, 12, 16, 12);
+            nextNote.Location = new Point(26, 232);
+            nextNote.Size = new Size(680, 82);
+            nextNote.Padding = new Padding(16, 14, 16, 14);
 
-            Button btnOpenOwnerWeb = MakeSecondaryButton("Open Owner Dashboard");
-            btnOpenOwnerWeb.Location = new Point(24, 360);
-            btnOpenOwnerWeb.Size = new Size(190, 34);
+            Button btnOpenOwnerWeb = MakeSecondaryButton("Open FastPrint Dashboard");
+            btnOpenOwnerWeb.Location = new Point(26, 334);
+            btnOpenOwnerWeb.Size = new Size(205, 34);
             btnOpenOwnerWeb.Click += delegate { TryOpenUrl(AppConstants.DashboardUrl); };
 
             card.Controls.AddRange(new Control[] { h1, lblFinishSummary, nextNote, btnOpenOwnerWeb });
@@ -2101,13 +1809,12 @@ namespace FastPrintAgentApp
         private void RefreshFinishSummary()
         {
             Dictionary<string, object> meta = AgentRuntimeHelper.ReadSafeDeviceMetadata(installRootDir);
-            string shopName = meta != null ? AgentRuntimeHelper.GetStr(meta, "shopName") : "Paired Shop";
+            string shopName = meta != null ? AgentRuntimeHelper.GetStr(meta, "shopName") : "Connected Shop";
             lblFinishSummary.Text =
-                "Connected Shop: " + shopName + "\r\n" +
-                "Computer Name: " + (txtConfigDeviceName.Text ?? Environment.MachineName).Trim() + "\r\n" +
-                "Start Menu Shortcut: \"FastPrint Print Agent\"\r\n" +
-                "Start with Windows: " + (chkConfigAutostart.Checked ? "Enabled (background automatic start)" : "Manual launch") + "\r\n" +
-                "All technical files are stored cleanly inside the application folder.";
+                "Connected Shop        : " + shopName + "\r\n" +
+                "Start Menu Shortcut   : FastPrint Print Agent\r\n" +
+                "Start with Windows    : " + (chkAutostart.Checked ? "Enabled automatically" : "Manual launch") + "\r\n" +
+                "Background Operation  : Starts automatically when you click Finish";
         }
 
         private ListView CreatePrintersListView(int x, int y, int w, int h)
@@ -2119,12 +1826,10 @@ namespace FastPrintAgentApp
             lv.FullRowSelect = true;
             lv.GridLines = true;
             lv.MultiSelect = false;
-            lv.Columns.Add("Printer Name", 205);
-            lv.Columns.Add("Driver", 170);
-            lv.Columns.Add("Port", 105);
-            lv.Columns.Add("Connection", 95);
-            lv.Columns.Add("Status", 85);
-            lv.Columns.Add("Default", 56);
+            lv.Columns.Add("Printer Name", 280);
+            lv.Columns.Add("Connection", 150);
+            lv.Columns.Add("Status", 140);
+            lv.Columns.Add("Default", 85);
             return lv;
         }
 
@@ -2138,7 +1843,7 @@ namespace FastPrintAgentApp
                 statusLabel.Visible = true;
                 statusLabel.BackColor = AppConstants.BrandBlueSoft;
                 statusLabel.ForeColor = AppConstants.BrandBlue;
-                statusLabel.Text = "Scanning Windows for installed printers...";
+                statusLabel.Text = "Checking connected printers...";
             });
 
             ThreadPool.QueueUserWorkItem(delegate
@@ -2161,8 +1866,6 @@ namespace FastPrintAgentApp
                         if (!includeVirtual && pr.Virtual) continue;
                         ListViewItem item = new ListViewItem(pr.Name);
                         item.Tag = pr;
-                        item.SubItems.Add(string.IsNullOrEmpty(pr.DriverName) ? "-" : pr.DriverName);
-                        item.SubItems.Add(string.IsNullOrEmpty(pr.PortName) ? "-" : pr.PortName);
                         item.SubItems.Add(pr.Virtual ? "Virtual" : pr.ConnectionType);
                         string st = pr.Online ? "Online" : (string.IsNullOrEmpty(pr.DetectedError) ? pr.Status : pr.DetectedError);
                         item.SubItems.Add(st);
@@ -2177,25 +1880,25 @@ namespace FastPrintAgentApp
                     {
                         statusLabel.BackColor = AppConstants.ErrRedBg;
                         statusLabel.ForeColor = AppConstants.ErrRed;
-                        statusLabel.Text = "Windows Print Spooler is stopped. Start 'Print Spooler' in Windows Services, then click Refresh Printers.";
+                        statusLabel.Text = "Windows Print Spooler service is stopped. Start Print Spooler in Windows Services, then click Refresh.";
                     }
                     else if (!string.IsNullOrEmpty(errText) && rows.Count == 0)
                     {
                         statusLabel.BackColor = AppConstants.ErrRedBg;
                         statusLabel.ForeColor = AppConstants.ErrRed;
-                        statusLabel.Text = "Printer discovery error: " + errText;
+                        statusLabel.Text = errText;
                     }
                     else if (physicalCount == 0)
                     {
                         statusLabel.BackColor = AppConstants.WarnAmberBg;
                         statusLabel.ForeColor = AppConstants.WarnAmber;
-                        statusLabel.Text = "No physical printers detected right now. Connect your USB/network printer and Refresh, or use Save as PDF.";
+                        statusLabel.Text = "No physical printers detected right now. Connect your USB/network printer and click Refresh, or use Save as PDF.";
                     }
                     else
                     {
                         statusLabel.BackColor = AppConstants.OkGreenBg;
                         statusLabel.ForeColor = AppConstants.OkGreen;
-                        statusLabel.Text = "Detected " + physicalCount + " physical printer(s). Select any printer above and click Test Print to verify.";
+                        statusLabel.Text = "Found " + physicalCount + " printer(s). Select any printer above to test print.";
                     }
                 });
             });
@@ -2220,7 +1923,7 @@ namespace FastPrintAgentApp
             statusLabel.Visible = true;
             statusLabel.BackColor = AppConstants.BrandBlueSoft;
             statusLabel.ForeColor = AppConstants.BrandBlue;
-            statusLabel.Text = "Sending FastPrint test page to \"" + selected.Name + "\"...";
+            statusLabel.Text = "Sending test page to \"" + selected.Name + "\"...";
 
             ThreadPool.QueueUserWorkItem(delegate
             {
@@ -2240,7 +1943,7 @@ namespace FastPrintAgentApp
                         triggerBtn.Enabled = true;
                         statusLabel.BackColor = ok ? AppConstants.OkGreenBg : AppConstants.ErrRedBg;
                         statusLabel.ForeColor = ok ? AppConstants.OkGreen : AppConstants.ErrRed;
-                        statusLabel.Text = string.IsNullOrEmpty(msg) ? (ok ? "Test page sent successfully." : "Test print failed. Verify printer power and USB/network cable.") : msg;
+                        statusLabel.Text = string.IsNullOrEmpty(msg) ? (ok ? "Test page printed cleanly." : "Test print failed. Check printer power & cable.") : msg;
                     });
                 }
                 catch (Exception ex)
@@ -2258,221 +1961,286 @@ namespace FastPrintAgentApp
 
         private void BuildManagerPanel(Panel p)
         {
-            Panel statusCard = CreateWhiteCard(0, 0, 775, 146);
+            Panel statusCard = CreateWhiteCard(0, 0, 740, 126);
             statusCard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
             lblMgrStatusBadge = new Label();
             lblMgrStatusBadge.Text = "Agent Offline";
             lblMgrStatusBadge.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
             lblMgrStatusBadge.TextAlign = ContentAlignment.MiddleCenter;
-            lblMgrStatusBadge.Location = new Point(18, 16);
+            lblMgrStatusBadge.Location = new Point(20, 18);
             lblMgrStatusBadge.Size = new Size(140, 28);
 
             lblMgrShopVal = new Label();
-            lblMgrShopVal.Text = "Connected Shop: Checking...";
-            lblMgrShopVal.Font = new Font("Segoe UI", 11.5f, FontStyle.Bold);
-            lblMgrShopVal.Location = new Point(170, 14);
-            lblMgrShopVal.Size = new Size(410, 24);
-
-            lblMgrDeviceVal = new Label();
-            lblMgrDeviceVal.Text = "Computer: " + Environment.MachineName;
-            lblMgrDeviceVal.ForeColor = AppConstants.TextMuted;
-            lblMgrDeviceVal.Location = new Point(170, 40);
-            lblMgrDeviceVal.Size = new Size(410, 20);
+            lblMgrShopVal.Text = "Connected Shop: —";
+            lblMgrShopVal.Font = new Font("Segoe UI", 12f, FontStyle.Bold);
+            lblMgrShopVal.Location = new Point(174, 16);
+            lblMgrShopVal.Size = new Size(370, 26);
 
             lblMgrPrinterVal = new Label();
-            lblMgrPrinterVal.Text = "Dashboard Printer Output: -";
+            lblMgrPrinterVal.Text = "Selected Printer: —";
             lblMgrPrinterVal.ForeColor = AppConstants.TextMuted;
-            lblMgrPrinterVal.Location = new Point(18, 66);
-            lblMgrPrinterVal.Size = new Size(560, 20);
+            lblMgrPrinterVal.Location = new Point(20, 62);
+            lblMgrPrinterVal.Size = new Size(520, 22);
 
-            lblMgrHeartbeatVal = new Label();
-            lblMgrHeartbeatVal.Text = "Last Heartbeat: -";
-            lblMgrHeartbeatVal.ForeColor = AppConstants.TextMuted;
-            lblMgrHeartbeatVal.Location = new Point(18, 88);
-            lblMgrHeartbeatVal.Size = new Size(560, 20);
-
-            chkMgrAutostart = new CheckBox();
-            chkMgrAutostart.Text = "Start with Windows";
-            chkMgrAutostart.Location = new Point(18, 114);
-            chkMgrAutostart.AutoSize = true;
-            chkMgrAutostart.Checked = AgentRuntimeHelper.IsAutoStartEnabled();
-            chkMgrAutostart.CheckedChanged += delegate
-            {
-                try
-                {
-                    string mgrExe = Path.Combine(installRootDir, AppConstants.InstalledExeName);
-                    if (File.Exists(mgrExe))
-                    {
-                        AgentRuntimeHelper.SetAutoStartEnabled(mgrExe, installRootDir, chkMgrAutostart.Checked);
-                    }
-                }
-                catch { }
-            };
+            lblVersionStamp = new Label();
+            lblVersionStamp.Text = "FastPrint v" + BuildMeta.Version + "  ·  Build " + BuildMeta.BuildId;
+            lblVersionStamp.ForeColor = AppConstants.TextMuted;
+            lblVersionStamp.Font = new Font("Segoe UI", 8.5f);
+            lblVersionStamp.Location = new Point(20, 92);
+            lblVersionStamp.Size = new Size(520, 18);
 
             btnMgrStart = MakePrimaryButton("Start");
-            btnMgrStart.Location = new Point(595, 16);
-            btnMgrStart.Size = new Size(80, 32);
+            btnMgrStart.Location = new Point(560, 16);
+            btnMgrStart.Size = new Size(76, 32);
             btnMgrStart.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             btnMgrStart.Click += delegate { StartAgentSupervisorIfPaired(); };
 
             btnMgrStop = MakeSecondaryButton("Stop");
-            btnMgrStop.Location = new Point(682, 16);
+            btnMgrStop.Location = new Point(644, 16);
             btnMgrStop.Size = new Size(76, 32);
             btnMgrStop.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             btnMgrStop.Click += delegate { StopAgentSupervisor(false); RefreshManagerUi(); };
 
             btnMgrRestart = MakeSecondaryButton("Restart");
-            btnMgrRestart.Location = new Point(595, 54);
-            btnMgrRestart.Size = new Size(163, 30);
+            btnMgrRestart.Location = new Point(560, 56);
+            btnMgrRestart.Size = new Size(160, 30);
             btnMgrRestart.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             btnMgrRestart.Click += delegate { RestartAgentSupervisor(); };
 
-            btnMgrHideTray = MakeSecondaryButton("Minimize to Tray");
-            btnMgrHideTray.Location = new Point(595, 92);
-            btnMgrHideTray.Size = new Size(163, 30);
-            btnMgrHideTray.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            btnMgrHideTray.Click += delegate { HideToTray(true); };
-
             statusCard.Controls.AddRange(new Control[]
             {
-                lblMgrStatusBadge, lblMgrShopVal, lblMgrDeviceVal, lblMgrPrinterVal, lblMgrHeartbeatVal,
-                chkMgrAutostart, btnMgrStart, btnMgrStop, btnMgrRestart, btnMgrHideTray
+                lblMgrStatusBadge, lblMgrShopVal, lblMgrPrinterVal, lblVersionStamp,
+                btnMgrStart, btnMgrStop, btnMgrRestart
             });
 
-            Panel printerCard = CreateWhiteCard(0, 156, 775, 224);
+            Panel printerCard = CreateWhiteCard(0, 138, 740, 260);
             printerCard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
 
             Label lblPTitle = new Label();
-            lblPTitle.Text = "Detected Printers";
-            lblPTitle.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
-            lblPTitle.Location = new Point(14, 10);
+            lblPTitle.Text = "Printers on This Computer";
+            lblPTitle.Font = new Font("Segoe UI", 10.5f, FontStyle.Bold);
+            lblPTitle.Location = new Point(18, 14);
             lblPTitle.AutoSize = true;
 
-            lvMgrPrinters = CreatePrintersListView(14, 34, 746, 140);
+            lvMgrPrinters = CreatePrintersListView(18, 44, 704, 160);
             lvMgrPrinters.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
 
             btnMgrRefreshPrinters = MakeSecondaryButton("Refresh");
-            btnMgrRefreshPrinters.Location = new Point(14, 184);
-            btnMgrRefreshPrinters.Size = new Size(92, 28);
+            btnMgrRefreshPrinters.Location = new Point(18, 214);
+            btnMgrRefreshPrinters.Size = new Size(92, 30);
             btnMgrRefreshPrinters.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
-            btnMgrRefreshPrinters.Click += delegate { LoadPrintersInto(lvMgrPrinters, chkMgrShowVirtual.Checked, lblMgrLastAction); };
+            btnMgrRefreshPrinters.Click += delegate { LoadPrintersInto(lvMgrPrinters, showVirtualInControlCenter, lblMgrLastAction); };
 
             btnMgrTestPrint = MakePrimaryButton("Test Print");
-            btnMgrTestPrint.Location = new Point(112, 184);
-            btnMgrTestPrint.Size = new Size(96, 28);
+            btnMgrTestPrint.Location = new Point(118, 214);
+            btnMgrTestPrint.Size = new Size(110, 30);
             btnMgrTestPrint.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
             btnMgrTestPrint.Click += delegate { RunTestPrintFromList(lvMgrPrinters, lblMgrLastAction, btnMgrTestPrint); };
 
-            chkMgrShowVirtual = new CheckBox();
-            chkMgrShowVirtual.Text = "Virtual printers";
-            chkMgrShowVirtual.Location = new Point(216, 188);
-            chkMgrShowVirtual.AutoSize = true;
-            chkMgrShowVirtual.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
-            chkMgrShowVirtual.CheckedChanged += delegate { LoadPrintersInto(lvMgrPrinters, chkMgrShowVirtual.Checked, lblMgrLastAction); };
-
-            btnMgrDiagnostics = MakeSecondaryButton("Diagnostics");
-            btnMgrDiagnostics.Location = new Point(422, 184);
-            btnMgrDiagnostics.Size = new Size(105, 28);
-            btnMgrDiagnostics.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
-            btnMgrDiagnostics.Click += delegate { ShowDiagnosticsModal(); };
-
-            btnMgrRepair = MakeSecondaryButton("Change Shop");
-            btnMgrRepair.Location = new Point(533, 184);
-            btnMgrRepair.Size = new Size(108, 28);
-            btnMgrRepair.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
-            btnMgrRepair.Click += delegate { StopAgentSupervisor(false); ShowStep(4); };
-
-            btnMgrLogsToggle = MakeSecondaryButton("Technical Logs");
-            btnMgrLogsToggle.Location = new Point(647, 184);
-            btnMgrLogsToggle.Size = new Size(113, 28);
-            btnMgrLogsToggle.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
-            btnMgrLogsToggle.Click += delegate
-            {
-                pnlMgrLogsDrawer.Visible = !pnlMgrLogsDrawer.Visible;
-                btnMgrLogsToggle.Text = pnlMgrLogsDrawer.Visible ? "Hide Logs" : "Technical Logs";
-            };
+            btnMgrAdvanced = MakeSecondaryButton("Advanced Settings & Diagnostics...");
+            btnMgrAdvanced.Location = new Point(474, 214);
+            btnMgrAdvanced.Size = new Size(248, 30);
+            btnMgrAdvanced.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
+            btnMgrAdvanced.Click += delegate { ShowAdvancedDialog(); };
 
             printerCard.Controls.AddRange(new Control[]
             {
-                lblPTitle, lvMgrPrinters, btnMgrRefreshPrinters, btnMgrTestPrint, chkMgrShowVirtual,
-                btnMgrDiagnostics, btnMgrRepair, btnMgrLogsToggle
+                lblPTitle, lvMgrPrinters, btnMgrRefreshPrinters, btnMgrTestPrint, btnMgrAdvanced
             });
 
             lblMgrLastAction = new Label();
-            lblMgrLastAction.Location = new Point(0, 386);
-            lblMgrLastAction.Size = new Size(775, 28);
-            lblMgrLastAction.Padding = new Padding(10, 6, 10, 6);
+            lblMgrLastAction.Location = new Point(0, 406);
+            lblMgrLastAction.Size = new Size(740, 32);
+            lblMgrLastAction.Padding = new Padding(10, 7, 10, 7);
             lblMgrLastAction.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             lblMgrLastAction.Visible = false;
 
-            pnlMgrLogsDrawer = new Panel();
-            pnlMgrLogsDrawer.Location = new Point(0, 416);
-            pnlMgrLogsDrawer.Size = new Size(775, 68);
-            pnlMgrLogsDrawer.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-            pnlMgrLogsDrawer.Visible = false;
-
-            txtMgrLogs = new TextBox();
-            txtMgrLogs.Multiline = true;
-            txtMgrLogs.ReadOnly = true;
-            txtMgrLogs.ScrollBars = ScrollBars.Vertical;
-            txtMgrLogs.Font = new Font("Consolas", 8.5f);
-            txtMgrLogs.BackColor = AppConstants.SurfaceWhite;
-            txtMgrLogs.Dock = DockStyle.Fill;
-            pnlMgrLogsDrawer.Controls.Add(txtMgrLogs);
-
-            p.Controls.AddRange(new Control[] { statusCard, printerCard, lblMgrLastAction, pnlMgrLogsDrawer });
+            p.Controls.AddRange(new Control[] { statusCard, printerCard, lblMgrLastAction });
         }
 
-        private void ShowDiagnosticsModal()
+        private void ShowAdvancedDialog()
         {
-            if (nodeInfo == null || !nodeInfo.Found) nodeInfo = AgentRuntimeHelper.FindNodeRuntime();
-            if (nodeInfo == null || !nodeInfo.Found)
+            using (Form dlg = new Form())
             {
-                MessageBox.Show("Node.js runtime missing. Run FastPrint-Print-Agent-Setup.exe to repair installation.", "FastPrint Diagnostics", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
+                dlg.Text = "FastPrint Advanced Settings & Diagnostics";
+                dlg.Size = new Size(640, 500);
+                dlg.StartPosition = FormStartPosition.CenterParent;
+                dlg.BackColor = AppConstants.CanvasBg;
+                dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dlg.MaximizeBox = false;
+                dlg.MinimizeBox = false;
+
+                CheckBox chkAuto = new CheckBox();
+                chkAuto.Text = "Start automatically when Windows signs in";
+                chkAuto.Checked = AgentRuntimeHelper.IsAutoStartEnabled();
+                chkAuto.Location = new Point(20, 18);
+                chkAuto.AutoSize = true;
+                chkAuto.CheckedChanged += delegate
+                {
+                    string mgrExe = Path.Combine(installRootDir, AppConstants.InstalledExeName);
+                    if (File.Exists(mgrExe)) AgentRuntimeHelper.SetAutoStartEnabled(mgrExe, installRootDir, chkAuto.Checked);
+                };
+
+                CheckBox chkVirt = new CheckBox();
+                chkVirt.Text = "Show virtual printers (Microsoft Print to PDF, OneNote)";
+                chkVirt.Checked = showVirtualInControlCenter;
+                chkVirt.Location = new Point(20, 48);
+                chkVirt.AutoSize = true;
+                chkVirt.CheckedChanged += delegate
+                {
+                    showVirtualInControlCenter = chkVirt.Checked;
+                    LoadPrintersInto(lvMgrPrinters, showVirtualInControlCenter, lblMgrLastAction);
+                };
+
+                Button btnDiag = MakePrimaryButton("Run Diagnostics");
+                btnDiag.Location = new Point(20, 84);
+                btnDiag.Size = new Size(145, 32);
+
+                Button btnChangeShop = MakeSecondaryButton("Change Shop / Re-Pair");
+                btnChangeShop.Location = new Point(175, 84);
+                btnChangeShop.Size = new Size(165, 32);
+                btnChangeShop.Click += delegate { dlg.Close(); StopAgentSupervisor(false); ShowStep(1); };
+
+                Button btnHideTray = MakeSecondaryButton("Minimize to Tray");
+                btnHideTray.Location = new Point(350, 84);
+                btnHideTray.Size = new Size(140, 32);
+                btnHideTray.Click += delegate { dlg.Close(); HideToTray(true); };
+
+                TextBox txtOut = new TextBox();
+                txtOut.Multiline = true;
+                txtOut.ReadOnly = true;
+                txtOut.ScrollBars = ScrollBars.Vertical;
+                txtOut.Font = new Font("Consolas", 8.5f);
+                txtOut.BackColor = Color.White;
+                txtOut.Location = new Point(20, 130);
+                txtOut.Size = new Size(584, 260);
+                lock (ringLogs) { txtOut.Text = string.Join("\r\n", ringLogs.ToArray()); }
+
+                btnDiag.Click += delegate
+                {
+                    if (nodeInfo == null || !nodeInfo.Found) nodeInfo = AgentRuntimeHelper.FindNodeRuntime();
+                    if (nodeInfo == null || !nodeInfo.Found)
+                    {
+                        txtOut.Text = "Printing runtime missing.";
+                        return;
+                    }
+                    string workApp = AgentRuntimeHelper.ResolveRuntimeAppDir(installRootDir);
+                    ProcessExecResult res = AgentRuntimeHelper.RunProcess(nodeInfo.NodeExe, AgentRuntimeHelper.CmdQuote(Path.Combine(workApp, "agent.js")) + " --doctor-json", workApp, null, null, 15000);
+                    Dictionary<string, object> d = AgentRuntimeHelper.ParseJsonDict(res.Stdout);
+                    if (d == null)
+                    {
+                        txtOut.Text = AgentRuntimeHelper.ScrubSecrets(res.Stderr + "\r\n" + res.Stdout);
+                        return;
+                    }
+                    Dictionary<string, object> gw = d.ContainsKey("gatewayHealth") ? d["gatewayHealth"] as Dictionary<string, object> : null;
+                    bool gwOk = gw != null && AgentRuntimeHelper.GetBool(gw, "ok");
+                    bool spoolOk = AgentRuntimeHelper.GetBool(d, "spoolerRunning");
+                    ArrayList pr = d.ContainsKey("printers") ? d["printers"] as ArrayList : null;
+
+                    txtOut.Text =
+                        "Installer Version : v" + BuildMeta.Version + " (" + BuildMeta.BuildId + ")\r\n" +
+                        "Built UTC         : " + BuildMeta.BuiltAtUtc + "\r\n" +
+                        "Windows OS        : " + AgentRuntimeHelper.GetStr(d, "osRelease") + " (" + AgentRuntimeHelper.GetStr(d, "arch") + ")\r\n" +
+                        "Node.js Runtime   : " + AgentRuntimeHelper.GetStr(d, "nodeVersion") + " (Modules OK: " + AgentRuntimeHelper.GetBool(d, "allModulesOk") + ")\r\n" +
+                        "Print Spooler     : " + AgentRuntimeHelper.GetStr(d, "spoolerStatus") + "\r\n" +
+                        "FastPrint Cloud   : " + (gwOk ? "Connected (HTTP 200)" : "Offline / Blocked (" + (gw != null ? AgentRuntimeHelper.GetStr(gw, "error") : "") + ")") + "\r\n" +
+                        "Shop Pairing      : " + (AgentRuntimeHelper.GetBool(d, "paired") ? "Paired safely" : "Not paired") + "\r\n" +
+                        "Agent Process     : " + (AgentRuntimeHelper.GetBool(d, "agentRunning") ? "Running" : "Stopped") + "\r\n" +
+                        "Printers Found    : " + (pr != null ? pr.Count : 0);
+                };
+
+                Button btnUninstall = MakeSecondaryButton("Uninstall FastPrint Print Agent...");
+                btnUninstall.ForeColor = AppConstants.ErrRed;
+                btnUninstall.Location = new Point(20, 405);
+                btnUninstall.Size = new Size(250, 32);
+                btnUninstall.Click += delegate
+                {
+                    dlg.Close();
+                    if (ShowSafeUninstallPrompt(installRootDir))
+                    {
+                        allowTrueExit = true;
+                        Close();
+                    }
+                };
+
+                Button btnClose = MakePrimaryButton("Close");
+                btnClose.Location = new Point(504, 405);
+                btnClose.Size = new Size(100, 32);
+                btnClose.Click += delegate { dlg.Close(); };
+
+                dlg.Controls.AddRange(new Control[]
+                {
+                    chkAuto, chkVirt, btnDiag, btnChangeShop, btnHideTray, txtOut, btnUninstall, btnClose
+                });
+                dlg.ShowDialog(this);
             }
-            string workApp = AgentRuntimeHelper.ResolveRuntimeAppDir(installRootDir);
-            ProcessExecResult res = AgentRuntimeHelper.RunProcess(nodeInfo.NodeExe, AgentRuntimeHelper.CmdQuote(Path.Combine(workApp, "agent.js")) + " --doctor-json", workApp, null, null, 15000);
-            Dictionary<string, object> d = AgentRuntimeHelper.ParseJsonDict(res.Stdout);
-            if (d == null)
+        }
+
+        public static bool ShowSafeUninstallPrompt(string rootDir)
+        {
+            using (Form uf = new Form())
             {
-                MessageBox.Show("Diagnostics check returned:\r\n" + AgentRuntimeHelper.ScrubSecrets(res.Stderr + "\n" + res.Stdout), "FastPrint Diagnostics", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
+                uf.Text = "Uninstall FastPrint Print Agent";
+                uf.Size = new Size(500, 275);
+                uf.StartPosition = FormStartPosition.CenterScreen;
+                uf.FormBorderStyle = FormBorderStyle.FixedDialog;
+                uf.MaximizeBox = false;
+                uf.MinimizeBox = false;
+                uf.BackColor = Color.White;
+
+                Label info = new Label();
+                info.Text = "Remove FastPrint Print Agent from this PC.\r\nYour shop pairing and saved PDFs are kept safe unless you choose to delete them:";
+                info.Location = new Point(20, 18);
+                info.Size = new Size(444, 42);
+
+                CheckBox chkDelPair = new CheckBox();
+                chkDelPair.Text = "Also delete saved shop pairing credentials (uncheck if reinstalling)";
+                chkDelPair.Checked = false;
+                chkDelPair.Location = new Point(20, 74);
+                chkDelPair.AutoSize = true;
+
+                CheckBox chkDelPdfs = new CheckBox();
+                chkDelPdfs.Text = "Also delete saved PDFs folder";
+                chkDelPdfs.Checked = false;
+                chkDelPdfs.Location = new Point(20, 106);
+                chkDelPdfs.AutoSize = true;
+
+                Button btnOk = new Button();
+                btnOk.Text = "Uninstall";
+                btnOk.BackColor = AppConstants.ErrRed;
+                btnOk.ForeColor = Color.White;
+                btnOk.FlatStyle = FlatStyle.Flat;
+                btnOk.Location = new Point(270, 175);
+                btnOk.Size = new Size(95, 34);
+                btnOk.DialogResult = DialogResult.OK;
+
+                Button btnCancel = new Button();
+                btnCancel.Text = "Cancel";
+                btnCancel.Location = new Point(375, 175);
+                btnCancel.Size = new Size(90, 34);
+                btnCancel.DialogResult = DialogResult.Cancel;
+
+                uf.Controls.AddRange(new Control[] { info, chkDelPair, chkDelPdfs, btnOk, btnCancel });
+                uf.AcceptButton = btnCancel;
+                uf.CancelButton = btnCancel;
+
+                if (uf.ShowDialog() != DialogResult.OK) return false;
+                AgentRuntimeHelper.SafeUninstall(rootDir, chkDelPair.Checked, chkDelPdfs.Checked, true);
+                MessageBox.Show("FastPrint Print Agent has been uninstalled cleanly." + (!chkDelPair.Checked ? " Shop pairing credentials were preserved." : ""), "FastPrint Uninstall", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return true;
             }
-
-            Dictionary<string, object> gw = d.ContainsKey("gatewayHealth") ? d["gatewayHealth"] as Dictionary<string, object> : null;
-            bool gwOk = gw != null && AgentRuntimeHelper.GetBool(gw, "ok");
-            bool paired = AgentRuntimeHelper.GetBool(d, "paired");
-            bool spoolOk = AgentRuntimeHelper.GetBool(d, "spoolerRunning");
-            bool modsOk = AgentRuntimeHelper.GetBool(d, "allModulesOk");
-            ArrayList pr = d.ContainsKey("printers") ? d["printers"] as ArrayList : null;
-
-            string report =
-                "FastPrint System Diagnostics (Safe Summary — Zero Secrets)\r\n" +
-                "----------------------------------------------------------\r\n" +
-                "Windows OS       : " + AgentRuntimeHelper.GetStr(d, "osRelease") + " (" + AgentRuntimeHelper.GetStr(d, "arch") + ")\r\n" +
-                "Node.js Runtime  : " + AgentRuntimeHelper.GetStr(d, "nodeVersion") + " (Modules OK: " + modsOk + ")\r\n" +
-                "Print Spooler    : " + AgentRuntimeHelper.GetStr(d, "spoolerStatus") + " (Running: " + spoolOk + ")\r\n" +
-                "Cloud Gateway    : " + (gwOk ? "Connected (HTTP 200)" : "Unreachable (" + (gw != null ? AgentRuntimeHelper.GetStr(gw, "error") : "Network error") + ")") + "\r\n" +
-                "Shop Pairing     : " + (paired ? "Paired cleanly" : "Not paired yet") + "\r\n" +
-                "Agent Worker     : " + (AgentRuntimeHelper.GetBool(d, "agentRunning") ? "Running" : "Stopped") + "\r\n" +
-                "Printers Found   : " + (pr != null ? pr.Count : 0) + "\r\n\r\n" +
-                (!spoolOk ? "Recovery Tip: Open Windows Services and start 'Print Spooler'.\r\n" : "") +
-                (!gwOk ? "Recovery Tip: Check shop internet connection or Windows Firewall outbound HTTPS.\r\n" : "");
-
-            MessageBox.Show(report, "FastPrint System Diagnostics", MessageBoxButtons.OK, gwOk && spoolOk && modsOk ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
         }
 
         private void AppendMgrLog(string line)
         {
             if (string.IsNullOrEmpty(line)) return;
-            string safeLine = AgentRuntimeHelper.ScrubSecrets(line);
-            SafeUi(delegate
+            string safe = "[" + DateTime.Now.ToString("HH:mm:ss") + "] " + AgentRuntimeHelper.ScrubSecrets(line);
+            lock (ringLogs)
             {
-                if (txtMgrLogs.TextLength > 24000) txtMgrLogs.Clear();
-                txtMgrLogs.AppendText("[" + DateTime.Now.ToString("HH:mm:ss") + "] " + safeLine + "\r\n");
-            });
+                ringLogs.Add(safe);
+                if (ringLogs.Count > 250) ringLogs.RemoveAt(0);
+            }
         }
 
         private bool IsAgentActive()
@@ -2488,14 +2256,14 @@ namespace FastPrintAgentApp
             Dictionary<string, object> meta = AgentRuntimeHelper.ReadSafeDeviceMetadata(installRootDir);
             if (meta == null)
             {
-                AppendMgrLog("PC is not paired yet. Click 'Change Shop' to enter a pairing code.");
+                AppendMgrLog("Shop not paired yet.");
                 RefreshManagerUi();
                 return;
             }
             if (nodeInfo == null || !nodeInfo.Found) nodeInfo = AgentRuntimeHelper.FindNodeRuntime();
             if (nodeInfo == null || !nodeInfo.Found)
             {
-                AppendMgrLog("Node.js 18+ runtime not found.");
+                AppendMgrLog("Printing runtime missing.");
                 RefreshManagerUi();
                 return;
             }
@@ -2533,7 +2301,7 @@ namespace FastPrintAgentApp
                     SafeUi(delegate { RefreshManagerUi(); });
                     if (!manualStop && exitCode != 0 && exitCode != 2)
                     {
-                        AppendMgrLog("Connection interrupted (exit " + exitCode + "). Reconnecting automatically in 8 seconds...");
+                        AppendMgrLog("Connection interrupted (exit " + exitCode + "). Reconnecting in 8 seconds...");
                         ThreadPool.QueueUserWorkItem(delegate
                         {
                             Thread.Sleep(8000);
@@ -2542,7 +2310,7 @@ namespace FastPrintAgentApp
                     }
                     else if (exitCode == 2)
                     {
-                        AppendMgrLog("Agent stopped (device unpaired or revoked). Click 'Change Shop' to reconnect.");
+                        AppendMgrLog("Agent stopped (shop pairing expired or revoked).");
                     }
                 };
                 proc.Start();
@@ -2550,7 +2318,7 @@ namespace FastPrintAgentApp
                 proc.BeginErrorReadLine();
                 managedAgentProc = proc;
             }
-            AppendMgrLog("FastPrint Print Agent started.");
+            AppendMgrLog("Print Agent started.");
             RefreshManagerUi();
         }
 
@@ -2575,12 +2343,12 @@ namespace FastPrintAgentApp
                 }
                 catch { }
             }
-            if (!silent) AppendMgrLog("FastPrint Print Agent stopped.");
+            if (!silent) AppendMgrLog("Print Agent stopped.");
         }
 
         private void RestartAgentSupervisor()
         {
-            AppendMgrLog("Restarting FastPrint Print Agent...");
+            AppendMgrLog("Restarting Print Agent...");
             StopAgentSupervisor(true);
             ThreadPool.QueueUserWorkItem(delegate
             {
@@ -2625,14 +2393,9 @@ namespace FastPrintAgentApp
             string shopName = st != null ? AgentRuntimeHelper.GetStr(st, "shopName") : "";
             if (string.IsNullOrEmpty(shopName) && meta != null) shopName = AgentRuntimeHelper.GetStr(meta, "shopName");
             lblMgrShopVal.Text = string.IsNullOrEmpty(shopName) ? "Connected Shop: Not paired yet" : "Connected Shop: " + shopName;
-            lblMgrDeviceVal.Text = "Computer: " + Environment.MachineName + (meta != null ? "  |  Paired cleanly" : "");
 
             string selPrinter = st != null ? AgentRuntimeHelper.GetStr(st, "selectedPrinter") : "";
-            string defPrinter = st != null ? AgentRuntimeHelper.GetStr(st, "defaultPrinter") : "";
-            lblMgrPrinterVal.Text = "Dashboard Printer Output: " + (string.IsNullOrEmpty(selPrinter) ? "Select in Owner Dashboard" : selPrinter) +
-                                    (string.IsNullOrEmpty(defPrinter) ? "" : "  |  Windows Default: " + defPrinter);
-            string hb = st != null ? AgentRuntimeHelper.GetStr(st, "lastHeartbeatAt") : "";
-            lblMgrHeartbeatVal.Text = "Last Heartbeat: " + (string.IsNullOrEmpty(hb) ? "Waiting..." : hb);
+            lblMgrPrinterVal.Text = "Selected Printer: " + (string.IsNullOrEmpty(selPrinter) ? "Set in Owner Dashboard -> Print Settings" : selPrinter);
 
             btnMgrStart.Enabled = !alive && meta != null;
             btnMgrStop.Enabled = alive;
@@ -2647,65 +2410,45 @@ namespace FastPrintAgentApp
                 panels[i].Visible = (i == step);
             }
 
-            if (step == 7)
+            if (step == 4)
             {
                 footerPanel.Visible = false;
                 lblStepBadge.Text = "Control Center";
-                lblHeaderSub.Text = "Live Status, Connected Shop, Printers & Controls";
-                chkMgrAutostart.Checked = AgentRuntimeHelper.IsAutoStartEnabled();
-                LoadPrintersInto(lvMgrPrinters, chkMgrShowVirtual.Checked, lblMgrLastAction);
+                lblHeaderSub.Text = "Agent Status, Connected Shop & Printers";
+                LoadPrintersInto(lvMgrPrinters, showVirtualInControlCenter, lblMgrLastAction);
                 RefreshManagerUi();
                 return;
             }
 
             footerPanel.Visible = true;
-            lblStepBadge.Text = "Step " + (step + 1) + " of 7";
+            lblStepBadge.Text = "Step " + (step + 1) + " of 4";
             btnBack.Visible = (step > 0);
             btnBack.Enabled = true;
 
             if (step == 0)
             {
-                lblHeaderSub.Text = "Welcome to FastPrint";
-                btnNext.Text = "Start Setup ->";
-                btnNext.Enabled = true;
-                UpdateExistingInstallBanner();
+                lblHeaderSub.Text = "Install FastPrint";
+                btnNext.Text = "Install FastPrint";
+                btnNext.Enabled = !installBusy;
+                RefreshUpgradeNotice();
             }
             else if (step == 1)
-            {
-                lblHeaderSub.Text = "Check Windows Compatibility";
-                btnNext.Text = "Install Components ->";
-                RunSystemCompatibilityChecks();
-            }
-            else if (step == 2)
-            {
-                lblHeaderSub.Text = "Install Required Components Automatically";
-                btnNext.Text = "Continue ->";
-                RunSetupInstallation();
-            }
-            else if (step == 3)
-            {
-                lblHeaderSub.Text = "Configure Print Agent";
-                btnNext.Text = "Continue ->";
-                btnNext.Enabled = true;
-                RefreshConfigureSummary();
-            }
-            else if (step == 4)
             {
                 lblHeaderSub.Text = "Enter Shop Pairing Code";
                 btnNext.Text = "Continue ->";
                 RefreshExistingPairingCard();
             }
-            else if (step == 5)
+            else if (step == 2)
             {
-                lblHeaderSub.Text = "Detect Available Printers";
-                btnNext.Text = "Continue ->";
+                lblHeaderSub.Text = "Select or Verify Printer";
+                btnNext.Text = "Finish Setup ->";
                 btnNext.Enabled = true;
-                LoadPrintersInto(lvWizardPrinters, chkWizardShowVirtual.Checked, lblWizardPrinterStatus);
+                LoadPrintersInto(lvWizardPrinters, false, lblWizardPrinterStatus);
             }
-            else if (step == 6)
+            else if (step == 3)
             {
-                lblHeaderSub.Text = "Finish Installation";
-                btnNext.Text = "Open Control Center ->";
+                lblHeaderSub.Text = "Ready";
+                btnNext.Text = "Finish";
                 btnNext.Enabled = true;
                 RefreshFinishSummary();
             }
@@ -2713,7 +2456,7 @@ namespace FastPrintAgentApp
 
         private void OnBackClicked()
         {
-            if (currentStep > 0 && currentStep <= 6 && !setupBusy)
+            if (currentStep > 0 && currentStep <= 3 && !installBusy)
             {
                 ShowStep(currentStep - 1);
             }
@@ -2723,45 +2466,20 @@ namespace FastPrintAgentApp
         {
             if (currentStep == 0)
             {
-                string d = (txtInstallDir.Text ?? "").Trim();
-                if (string.IsNullOrEmpty(d)) d = AgentRuntimeHelper.DefaultInstallRoot();
-                installRootDir = d;
-                appRuntimeDir = AgentRuntimeHelper.TargetAppSubDir(d);
-                ShowStep(1);
+                if (installDone) ShowStep(1);
+                else RunAutomaticInstall();
             }
             else if (currentStep == 1)
             {
-                ShowStep(2);
+                if (pairOk) ShowStep(2);
             }
             else if (currentStep == 2)
             {
-                if (setupDone) ShowStep(3);
+                ShowStep(3);
             }
             else if (currentStep == 3)
             {
-                minimizeToTrayOnClose = chkConfigTray.Checked;
-                try
-                {
-                    string mgrExe = Path.Combine(installRootDir, AppConstants.InstalledExeName);
-                    if (File.Exists(mgrExe))
-                    {
-                        AgentRuntimeHelper.SetAutoStartEnabled(mgrExe, installRootDir, chkConfigAutostart.Checked);
-                    }
-                }
-                catch { }
                 ShowStep(4);
-            }
-            else if (currentStep == 4)
-            {
-                if (pairOk) ShowStep(5);
-            }
-            else if (currentStep == 5)
-            {
-                ShowStep(6);
-            }
-            else if (currentStep == 6)
-            {
-                ShowStep(7);
                 StartAgentSupervisorIfPaired();
             }
         }
@@ -2796,6 +2514,11 @@ namespace FastPrintAgentApp
             bool managerMode = false;
             bool backgroundMode = false;
             bool selfCheck = false;
+            bool uninstallMode = false;
+            bool uninstallYes = false;
+            bool uninstallRemovePairing = false;
+            bool uninstallRemovePdfs = false;
+            string uninstallRootDir = null;
             string extractOnlyDir = null;
             string installAppRootDir = null;
             string migrateSourceDir = null;
@@ -2807,6 +2530,14 @@ namespace FastPrintAgentApp
                 else if (string.Equals(a, "--setup", StringComparison.OrdinalIgnoreCase)) setupMode = true;
                 else if (string.Equals(a, "--manager", StringComparison.OrdinalIgnoreCase)) managerMode = true;
                 else if (string.Equals(a, "--background", StringComparison.OrdinalIgnoreCase)) { managerMode = true; backgroundMode = true; }
+                else if (string.Equals(a, "--uninstall", StringComparison.OrdinalIgnoreCase)) uninstallMode = true;
+                else if (string.Equals(a, "--yes", StringComparison.OrdinalIgnoreCase)) uninstallYes = true;
+                else if (string.Equals(a, "--remove-pairing", StringComparison.OrdinalIgnoreCase)) uninstallRemovePairing = true;
+                else if (string.Equals(a, "--remove-pdfs", StringComparison.OrdinalIgnoreCase)) uninstallRemovePdfs = true;
+                else if (string.Equals(a, "--uninstall-root", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                {
+                    uninstallRootDir = args[++i];
+                }
                 else if (string.Equals(a, "--extract-only", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
                 {
                     extractOnlyDir = args[++i];
@@ -2831,7 +2562,9 @@ namespace FastPrintAgentApp
                 {
                     ok = true,
                     app = "FastPrint-Print-Agent-Setup",
-                    version = AppConstants.Version,
+                    version = BuildMeta.Version,
+                    buildId = BuildMeta.BuildId,
+                    builtAtUtc = BuildMeta.BuiltAtUtc,
                     os64 = Environment.Is64BitOperatingSystem,
                     embeddedPayload = AgentRuntimeHelper.HasEmbeddedPayload(),
                     spoolerRunning = spoolRunning,
@@ -2845,7 +2578,7 @@ namespace FastPrintAgentApp
             {
                 try { Console.OutputEncoding = Encoding.UTF8; } catch { }
                 AgentRuntimeHelper.ExtractEmbeddedRuntime(extractOnlyDir, null);
-                Console.WriteLine(AgentRuntimeHelper.SerializeJson(new { ok = true, extractedTo = extractOnlyDir }));
+                Console.WriteLine(AgentRuntimeHelper.SerializeJson(new { ok = true, version = BuildMeta.Version, buildId = BuildMeta.BuildId, extractedTo = extractOnlyDir }));
                 return 0;
             }
 
@@ -2859,10 +2592,42 @@ namespace FastPrintAgentApp
                 Console.WriteLine(AgentRuntimeHelper.SerializeJson(new
                 {
                     ok = true,
+                    version = BuildMeta.Version,
+                    buildId = BuildMeta.BuildId,
                     installRoot = installAppRootDir,
                     appDir = appDir,
                     managerExe = mgrExe
                 }));
+                return 0;
+            }
+
+            if (uninstallMode)
+            {
+                try { Console.OutputEncoding = Encoding.UTF8; } catch { }
+                string uRoot = !string.IsNullOrEmpty(uninstallRootDir)
+                    ? uninstallRootDir
+                    : Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+                if (!AgentRuntimeHelper.IsInstalledRuntimeDir(uRoot) && string.IsNullOrEmpty(uninstallRootDir))
+                {
+                    uRoot = AgentRuntimeHelper.DefaultInstallRoot();
+                }
+                if (uninstallYes)
+                {
+                    AgentRuntimeHelper.SafeUninstall(uRoot, uninstallRemovePairing, uninstallRemovePdfs, string.IsNullOrEmpty(uninstallRootDir));
+                    Console.WriteLine(AgentRuntimeHelper.SerializeJson(new
+                    {
+                        ok = true,
+                        uninstalled = true,
+                        installRoot = uRoot,
+                        preservedPairing = !uninstallRemovePairing,
+                        preservedPdfs = !uninstallRemovePdfs
+                    }));
+                    return 0;
+                }
+                NativeWin.SetProcessDPIAware();
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                FastPrintMainForm.ShowSafeUninstallPrompt(uRoot);
                 return 0;
             }
 
