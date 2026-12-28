@@ -1,6 +1,6 @@
 {
   "name": "fastprint-agent",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "FastPrint Windows/Linux print agent powered by Firebase Admin SDK",
   "main": "agent.js",
   "scripts": {

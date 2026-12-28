@@ -11,12 +11,14 @@ const admin = require("firebase-admin");
 const { createClient } = require("@supabase/supabase-js");
 const { PDFDocument, StandardFonts, rgb } = require("pdf-lib");
 const http = require("http");
-const AGENT_VERSION = require("./package.json").version || "1.0.0";
+const AGENT_VERSION = require("./package.json").version || "2.1.0";
 const SAVE_AS_PDF_PRINTER = "Save as PDF";
 const DEFAULT_AGENT_GATEWAY_URL = "https://loxtnccfwlwmfjujrhiq.supabase.co/functions/v1/agent-gateway";
 
-const VIRTUAL_PRINTER_PATTERNS = /microsoft print to pdf|microsoft xps document writer|onenote|send to onenote|\bfax\b|foxit.*pdf|adobe pdf|cutepdf|pdfcreator|bullzip|dopdf|nitro.*pdf|print to file|\bnul:\b/i;
-const VIRTUAL_PORT_PATTERNS = /^(portprompt:|nul:|shrfax:|file:|foxit|pdf)/i;
+const BUILTIN_VIRTUAL_PRINTER_NAMES = /^(microsoft print to pdf|microsoft xps document writer|onenote(\s*\(desktop\))?|send to onenote.*|fax)$/i;
+const VIRTUAL_DRIVER_PATTERNS = /microsoft print to pdf|microsoft xps document writer|send to microsoft onenote|microsoft shared fax|adobe pdf converter|foxit.*pdf.*printer|cutepdf|pdfcreator|bullzip|dopdf|nitro.*pdf.*creator|print to file/i;
+const VIRTUAL_PORT_PATTERNS = /^(portprompt:|nul:|shrfax:|file:|foxit|pdf|xpsport:)/i;
+const PHYSICAL_PORT_PATTERNS = /^(usb\d*|dot4_|lpt\d*:|com\d*:|wsd[-:_]|ip_|tcpip|http|https|ipp)|^(\d{1,3}\.){3}\d{1,3}/i;
 
 const WIN_DETECTED_ERROR_NAMES = {
   0: "",
@@ -174,10 +176,21 @@ function resolveSofficePath() {
 }
 
 function isVirtualPrinter(name, driverName = "", portName = "") {
-  const combined = `${name || ""} ${driverName || ""}`.trim();
-  if (VIRTUAL_PRINTER_PATTERNS.test(combined)) return true;
-  if (portName && VIRTUAL_PORT_PATTERNS.test(String(portName).trim())) return true;
-  return false;
+  const cleanPort = String(portName || "").trim();
+  const cleanDriver = String(driverName || "").trim();
+  const cleanName = String(name || "").trim();
+
+  // Virtual classification MUST rely on port and driver evidence, not display name alone.
+  if (cleanPort && VIRTUAL_PORT_PATTERNS.test(cleanPort)) return true;
+  if (cleanDriver && VIRTUAL_DRIVER_PATTERNS.test(cleanDriver)) return true;
+
+  // When Windows driver or port metadata was inspected (physical/network/local spooler),
+  // never classify a printer as virtual based only on its name.
+  if (cleanPort && PHYSICAL_PORT_PATTERNS.test(cleanPort)) return false;
+  if (cleanDriver || cleanPort) return false;
+
+  // Fallback only when both driverName and portName are absent (legacy listPrinters / lpstat)
+  return BUILTIN_VIRTUAL_PRINTER_NAMES.test(cleanName);
 }
 
 function isAvailablePhysicalPrinter(printer) {
@@ -2356,6 +2369,145 @@ function saveDeviceCredentials(creds, credPath = resolveDeviceCredPath()) {
   fs.renameSync(tmpPath, credPath);
 }
 
+function resolveAgentStateFiles(credPath = null, baseDir = __dirname) {
+  const dir = credPath ? path.dirname(path.resolve(credPath)) : path.resolve(baseDir || __dirname);
+  return {
+    stateDir: dir,
+    lockPath: path.join(dir, ".agent.pid.json"),
+    statusPath: path.join(dir, ".agent-status.json")
+  };
+}
+
+function isPidAlive(pid) {
+  const num = Number(pid);
+  if (!Number.isInteger(num) || num <= 0) return false;
+  try {
+    process.kill(num, 0);
+    return true;
+  } catch (err) {
+    return err?.code === "EPERM";
+  }
+}
+
+async function stopPidGracefully(pid, timeoutMs = 2500) {
+  const num = Number(pid);
+  if (!isPidAlive(num) || num === process.pid) return true;
+  try {
+    process.kill(num, "SIGTERM");
+  } catch {
+    try {
+      process.kill(num);
+    } catch {
+      return !isPidAlive(num);
+    }
+  }
+  const deadline = Date.now() + Math.max(500, timeoutMs);
+  while (Date.now() < deadline) {
+    if (!isPidAlive(num)) return true;
+    await new Promise(r => setTimeout(r, 150));
+  }
+  try {
+    process.kill(num, "SIGKILL");
+  } catch {}
+  await new Promise(r => setTimeout(r, 200));
+  return !isPidAlive(num);
+}
+
+async function acquireAgentProcessLock({ lockPath, replaceExisting = false, meta = {} } = {}) {
+  const resolved = path.resolve(lockPath || path.join(__dirname, ".agent.pid.json"));
+  const dir = path.dirname(resolved);
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+
+  if (fs.existsSync(resolved)) {
+    let existing = null;
+    try {
+      existing = JSON.parse(fs.readFileSync(resolved, "utf8"));
+    } catch {
+      existing = null;
+    }
+    const existingPid = Number(existing?.pid);
+    if (existingPid && existingPid !== process.pid && isPidAlive(existingPid)) {
+      if (!replaceExisting) {
+        return {
+          acquired: false,
+          existingPid,
+          existingMeta: existing
+        };
+      }
+      await stopPidGracefully(existingPid, 3000);
+    }
+    try { fs.unlinkSync(resolved); } catch {}
+  }
+
+  const record = {
+    pid: process.pid,
+    hostname: os.hostname(),
+    version: AGENT_VERSION,
+    startedAt: new Date().toISOString(),
+    ...meta
+  };
+  const tmpPath = `${resolved}.${process.pid}.${crypto.randomBytes(3).toString("hex")}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(record, null, 2), { encoding: "utf8" });
+  fs.renameSync(tmpPath, resolved);
+  return { acquired: true, lockPath: resolved, record };
+}
+
+function releaseAgentProcessLock(lockPath) {
+  if (!lockPath) return;
+  try {
+    if (!fs.existsSync(lockPath)) return;
+    const raw = JSON.parse(fs.readFileSync(lockPath, "utf8"));
+    if (Number(raw?.pid) === process.pid) {
+      fs.unlinkSync(lockPath);
+    }
+  } catch {}
+}
+
+function writeAgentRuntimeStatus(statusPath, patch = {}) {
+  if (!statusPath) return;
+  try {
+    const dir = path.dirname(statusPath);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    let prev = {};
+    if (fs.existsSync(statusPath)) {
+      try { prev = JSON.parse(fs.readFileSync(statusPath, "utf8")) || {}; } catch { prev = {}; }
+    }
+    const next = {
+      ...prev,
+      ...patch,
+      pid: patch.pid !== undefined ? patch.pid : process.pid,
+      computerName: os.hostname(),
+      agentVersion: AGENT_VERSION,
+      updatedAt: new Date().toISOString()
+    };
+    const tmpPath = `${statusPath}.${process.pid}.${crypto.randomBytes(3).toString("hex")}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(next, null, 2), { encoding: "utf8" });
+    fs.renameSync(tmpPath, statusPath);
+  } catch {}
+}
+
+function readAgentRuntimeStatus({ lockPath, statusPath }) {
+  let lock = null;
+  if (lockPath && fs.existsSync(lockPath)) {
+    try { lock = JSON.parse(fs.readFileSync(lockPath, "utf8")); } catch { lock = null; }
+  }
+  const running = Boolean(lock?.pid && isPidAlive(lock.pid));
+  let status = null;
+  if (statusPath && fs.existsSync(statusPath)) {
+    try { status = JSON.parse(fs.readFileSync(statusPath, "utf8")); } catch { status = null; }
+  }
+  return {
+    running,
+    pid: running ? Number(lock.pid) : null,
+    lock,
+    status: status || {
+      state: running ? "connecting" : "stopped",
+      agentVersion: AGENT_VERSION,
+      computerName: os.hostname()
+    }
+  };
+}
+
 function loadRuntimeEnvFiles({
   argv = process.argv.slice(2),
   baseDir = __dirname,
@@ -2416,7 +2568,16 @@ function parseAgentCliArgs(argv = process.argv.slice(2)) {
     pairOnly: false,
     adminMode: false,
     gatewayUrl: "",
-    deviceName: ""
+    deviceName: "",
+    inspectPrintersJson: false,
+    includeVirtual: true,
+    testPrint: false,
+    printerName: "",
+    doctorJson: false,
+    statusJson: false,
+    stopAgent: false,
+    replaceExisting: false,
+    jsonOutput: false
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = String(argv[i] || "");
@@ -2441,6 +2602,38 @@ function parseAgentCliArgs(argv = process.argv.slice(2)) {
       i += 1;
     } else if (arg.startsWith("--name=")) {
       out.deviceName = arg.slice(7).trim();
+    } else if (arg === "--inspect-printers-json") {
+      out.inspectPrintersJson = true;
+    } else if (arg === "--exclude-virtual") {
+      out.includeVirtual = false;
+    } else if (arg === "--include-virtual") {
+      out.includeVirtual = true;
+    } else if (arg === "--test-print") {
+      out.testPrint = true;
+      if (argv[i + 1] && !String(argv[i + 1]).startsWith("-")) {
+        out.printerName = String(argv[i + 1]).trim();
+        i += 1;
+      }
+    } else if (arg.startsWith("--test-print=")) {
+      out.testPrint = true;
+      out.printerName = arg.slice(13).trim();
+    } else if (arg === "--printer" && argv[i + 1]) {
+      out.printerName = String(argv[i + 1]).trim();
+      i += 1;
+    } else if (arg.startsWith("--printer=")) {
+      out.printerName = arg.slice(10).trim();
+    } else if (arg === "--doctor-json") {
+      out.doctorJson = true;
+      out.jsonOutput = true;
+    } else if (arg === "--status-json") {
+      out.statusJson = true;
+      out.jsonOutput = true;
+    } else if (arg === "--stop") {
+      out.stopAgent = true;
+    } else if (arg === "--replace") {
+      out.replaceExisting = true;
+    } else if (arg === "--json") {
+      out.jsonOutput = true;
     }
   }
   return out;
@@ -3027,7 +3220,157 @@ function createGatewayAgent({
   };
 }
 
-async function runDeviceGatewayMode(creds, credPath) {
+async function checkWindowsSpoolerRunning() {
+  if (process.platform !== "win32") return { spoolerRunning: true, status: "Non-Windows" };
+  try {
+    const { stdout } = await execFileAsync(
+      "powershell",
+      ["-NoProfile", "-Command", "$sp=Get-Service -Name Spooler -ErrorAction SilentlyContinue; if($sp){[string]$sp.Status}else{'Missing'}"],
+      { timeout: 6000 }
+    );
+    const st = String(stdout || "").trim() || "Unknown";
+    return { spoolerRunning: /^Running$/i.test(st), status: st };
+  } catch (err) {
+    return { spoolerRunning: false, status: err?.message || "Unknown" };
+  }
+}
+
+async function runDoctorDiagnostics({ credPath = resolveDeviceCredPath(), baseDir = __dirname, fetchImpl = globalThis.fetch } = {}) {
+  const nodeMajor = Number(String(process.versions?.node || "0").split(".")[0] || 0);
+  const reqModules = ["dotenv", "pdf-lib", "pdf-to-printer", "@supabase/supabase-js", "firebase-admin"];
+  const moduleChecks = {};
+  let allModulesOk = true;
+  for (const modName of reqModules) {
+    try {
+      require.resolve(modName);
+      moduleChecks[modName] = true;
+    } catch {
+      moduleChecks[modName] = false;
+      allModulesOk = false;
+    }
+  }
+
+  const deviceInfo = inspectDeviceCredentialsFile(credPath);
+  const stateFiles = resolveAgentStateFiles(credPath, baseDir);
+  const runtimeState = readAgentRuntimeStatus(stateFiles);
+  const gatewayUrl = String(
+    deviceInfo.creds?.gatewayUrl || process.env.AGENT_GATEWAY_URL || DEFAULT_AGENT_GATEWAY_URL
+  ).replace(/\/+$/, "");
+
+  const doFetch = fetchImpl || globalThis.fetch;
+  let gatewayHealth = { ok: false, status: 0, error: "" };
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 7000);
+    const res = await doFetch(`${gatewayUrl}/health`, { method: "GET", signal: controller.signal }).finally(() => clearTimeout(timer));
+    const json = await res.json().catch(() => ({}));
+    gatewayHealth = {
+      ok: Boolean(res.ok && json?.ok),
+      status: res.status,
+      error: res.ok ? "" : (json?.error || `HTTP ${res.status}`)
+    };
+  } catch (err) {
+    gatewayHealth = {
+      ok: false,
+      status: 0,
+      error: err?.name === "AbortError" ? "Gateway connection timed out" : (err?.message || "Network unreachable")
+    };
+  }
+
+  const spooler = await checkWindowsSpoolerRunning();
+  const discovered = await discoverWindowsPrintersWithInfo({ includeVirtual: true });
+
+  return {
+    ok: nodeMajor >= 18 && allModulesOk && gatewayHealth.ok,
+    platform: process.platform,
+    arch: process.arch,
+    osRelease: os.release(),
+    computerName: os.hostname(),
+    installDir: baseDir,
+    nodeVersion: process.version,
+    nodeOk: nodeMajor >= 18,
+    modules: moduleChecks,
+    allModulesOk,
+    spoolerRunning: spooler.spoolerRunning,
+    spoolerStatus: spooler.status,
+    gatewayUrl,
+    gatewayHealth,
+    paired: Boolean(deviceInfo.valid && deviceInfo.creds),
+    device: deviceInfo.valid && deviceInfo.creds
+      ? {
+          shopId: deviceInfo.creds.shopId,
+          shopName: deviceInfo.creds.shopName,
+          deviceId: deviceInfo.creds.deviceId,
+          pairedAt: deviceInfo.creds.pairedAt || null
+        }
+      : null,
+    agentRunning: runtimeState.running,
+    agentPid: runtimeState.pid,
+    agentStatus: runtimeState.status,
+    printers: discovered.printers,
+    printerDiscoveryError: discovered.error || ""
+  };
+}
+
+async function runCliTestPrint({ printerName, credPath = resolveDeviceCredPath(), baseDir = __dirname, printerFn = null, spoolInspectFn = null } = {}) {
+  const discovered = await discoverWindowsPrintersWithInfo({ includeVirtual: true });
+  const printers = discovered.printers || [];
+  let target = String(printerName || "").trim();
+  if (!target) {
+    const def = printers.find(p => p.default && !p.virtual) || printers.find(p => !p.virtual) || printers.find(p => p.default);
+    target = def ? def.name : "";
+  }
+  if (!target) {
+    throw new Error("No physical printer specified or detected on this Windows PC.");
+  }
+  if (target === SAVE_AS_PDF_PRINTER) {
+    throw new Error("Save as PDF is not a physical printer. Choose an installed printer for Test Print.");
+  }
+  const match = printers.find(p => p.name === target) || null;
+  if (match && !match.online) {
+    throw new Error(`Printer "${target}" is not ready (${match.status}${match.work_offline ? ", Work Offline" : ""}).`);
+  }
+  const deviceInfo = inspectDeviceCredentialsFile(credPath);
+  const shopMeta = deviceInfo.creds
+    ? { shop_name: deviceInfo.creds.shopName || deviceInfo.creds.shopId, id: deviceInfo.creds.shopId }
+    : { shop_name: os.hostname(), id: "local-setup" };
+
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "fp-cli-test-"));
+  try {
+    const pdfBytes = await buildTestPagePdf(shopMeta, target);
+    const pdfPath = path.join(tempDir, "fastprint-test-page.pdf");
+    fs.writeFileSync(pdfPath, pdfBytes);
+    await printPdf(
+      pdfPath,
+      target,
+      { copies: 1, paper: "A4", orientation: "Portrait", color: "B&W", sides: "Single" },
+      printerFn,
+      spoolInspectFn
+    );
+    return { ok: true, printer: target, message: `Test page sent successfully to "${target}".` };
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+}
+
+async function runDeviceGatewayMode(creds, credPath, opts = {}) {
+  const stateFiles = resolveAgentStateFiles(credPath, __dirname);
+  const lockRes = await acquireAgentProcessLock({
+    lockPath: opts.lockPath || stateFiles.lockPath,
+    replaceExisting: Boolean(opts.replaceExisting),
+    meta: { mode: "gateway", shopId: creds.shopId, deviceId: creds.deviceId }
+  });
+  if (!lockRes.acquired) {
+    const err = new Error(
+      `FastPrint Print Agent is already running in the background (PID ${lockRes.existingPid}). Stop the existing process or pass --replace.`
+    );
+    err.code = "already_running";
+    err.existingPid = lockRes.existingPid;
+    throw err;
+  }
+  const activeLockPath = lockRes.lockPath;
+  const activeStatusPath = opts.statusPath || stateFiles.statusPath;
+
   const maxRetries = Math.max(1, parseInt(process.env.MAX_PRINT_RETRIES || "3", 10));
   const pollDeviceMs = Math.max(3000, parseInt(process.env.POLL_DEVICE_MS || "4000", 10));
   const printerReportMs = Math.max(10000, parseInt(process.env.PRINTER_REPORT_MS || "12000", 10));
@@ -3051,6 +3394,16 @@ async function runDeviceGatewayMode(creds, credPath) {
     pdfServerPort: pdfServer?.port || null
   });
 
+  writeAgentRuntimeStatus(activeStatusPath, {
+    state: "connecting",
+    mode: "gateway",
+    shopId: creds.shopId,
+    shopName: creds.shopName || "",
+    deviceId: creds.deviceId,
+    lastError: "",
+    pdfOutputDir
+  });
+
   let connectionState = "connecting";
   let lastDisconnectedSig = "";
   let printerTimer = null;
@@ -3058,12 +3411,33 @@ async function runDeviceGatewayMode(creds, credPath) {
   let cleanupTimer = null;
   let pollingBusy = false;
 
-  function markConnected(detail = "") {
+  function markConnected(detail = "", rep = null) {
     const prev = connectionState;
     connectionState = "connected";
     lastDisconnectedSig = "";
+    const liveCreds = transport.getCreds();
+    const nowIso = new Date().toISOString();
+    const statusPatch = {
+      state: "connected",
+      mode: "gateway",
+      shopId: liveCreds.shopId,
+      shopName: rep?.shop?.shop_name || liveCreds.shopName || "",
+      deviceId: liveCreds.deviceId,
+      selectedPrinter: String(rep?.shop?.printer || ""),
+      defaultPrinter: rep?.printers?.find?.(p => p.default)?.name || undefined,
+      lastConnectedAt: prev !== "connected" ? nowIso : undefined,
+      lastHeartbeatAt: nowIso,
+      lastError: "",
+      pdfOutputDir
+    };
+    if (Array.isArray(rep?.printers)) {
+      statusPatch.printers = rep.printers;
+      statusPatch.printerCount = rep.printers.length;
+    }
+    Object.keys(statusPatch).forEach(k => statusPatch[k] === undefined && delete statusPatch[k]);
+    writeAgentRuntimeStatus(activeStatusPath, statusPatch);
+
     if (prev !== "connected") {
-      const liveCreds = transport.getCreds();
       const actionVerb = prev === "disconnected" ? "Reconnected" : "Connected";
       console.log(
         `[FastPrint STATUS] ${actionVerb} to shop "${liveCreds.shopName}" (${liveCreds.shopId}) [device ${liveCreds.deviceId}]` +
@@ -3078,8 +3452,12 @@ async function runDeviceGatewayMode(creds, credPath) {
   function handleFatalOrWarn(label, err) {
     if (err?.fatal) {
       connectionState = "disconnected";
+      writeAgentRuntimeStatus(activeStatusPath, {
+        state: "revoked",
+        lastError: err.message
+      });
       console.error(`\n[FastPrint DISCONNECTED / AUTH] ${err.message}`);
-      console.error("Generate a new 1-time Pairing Code in Owner Dashboard -> Print Settings and run pair-agent.ps1 or install-agent.bat /pair.");
+      console.error("Generate a new 1-time Pairing Code in Owner Dashboard -> Print Settings and run FastPrint Print Agent to pair again.");
       cleanupAndExit(2);
       return;
     }
@@ -3087,6 +3465,10 @@ async function runDeviceGatewayMode(creds, credPath) {
     const sig = `${label}:${msg}`;
     const wasConnected = connectionState !== "disconnected";
     connectionState = "disconnected";
+    writeAgentRuntimeStatus(activeStatusPath, {
+      state: "disconnected",
+      lastError: `${label}: ${msg}`
+    });
     if (wasConnected || sig !== lastDisconnectedSig) {
       lastDisconnectedSig = sig;
       console.warn(`[FastPrint STATUS] Disconnected (${label}): ${msg}. Retrying automatically...`);
@@ -3099,12 +3481,17 @@ async function runDeviceGatewayMode(creds, credPath) {
     if (cleanupTimer) clearInterval(cleanupTimer);
     agent.stopTimers();
     if (pdfServer?.server) { try { pdfServer.server.close(); } catch {} }
+    writeAgentRuntimeStatus(activeStatusPath, {
+      state: "stopped",
+      pid: null
+    });
+    releaseAgentProcessLock(activeLockPath);
     process.exit(code);
   }
 
   try {
     const rep = await agent.reportPrinters();
-    markConnected(`printers synced (${rep?.printers?.length || 0} detected)`);
+    markConnected(`printers synced (${rep?.printers?.length || 0} detected)`, rep);
   } catch (err) {
     if (err?.fatal) {
       handleFatalOrWarn("Device rejected", err);
@@ -3123,7 +3510,7 @@ async function runDeviceGatewayMode(creds, credPath) {
   printerTimer = setInterval(async () => {
     try {
       const rep = await agent.reportPrinters();
-      markConnected(`printers synced (${rep?.printers?.length || 0} detected)`);
+      markConnected(`printers synced (${rep?.printers?.length || 0} detected)`, rep);
     } catch (err) {
       handleFatalOrWarn("Printer report", err);
     }
@@ -3153,6 +3540,7 @@ async function runDeviceGatewayMode(creds, credPath) {
 
   process.on("SIGINT", () => cleanupAndExit(0));
   process.on("SIGTERM", () => cleanupAndExit(0));
+  process.on("exit", () => releaseAgentProcessLock(activeLockPath));
 }
 
 async function main() {
@@ -3162,6 +3550,65 @@ async function main() {
   }
   const envState = loadRuntimeEnvFiles({ argv: process.argv.slice(2), baseDir: __dirname });
   const credPath = envState.credPath;
+  const cli = envState.cli || parseAgentCliArgs(process.argv.slice(2));
+  const stateFiles = resolveAgentStateFiles(credPath, __dirname);
+
+  if (cli.inspectPrintersJson) {
+    const spooler = await checkWindowsSpoolerRunning();
+    const res = await discoverWindowsPrintersWithInfo({ includeVirtual: cli.includeVirtual });
+    console.log(JSON.stringify({
+      ok: spooler.spoolerRunning && (!res.error || res.printers.length > 0),
+      platform: process.platform,
+      spoolerRunning: spooler.spoolerRunning,
+      spoolerStatus: spooler.status,
+      error: res.error || "",
+      printers: res.printers || []
+    }));
+    process.exit(0);
+  }
+
+  if (cli.doctorJson) {
+    const diag = await runDoctorDiagnostics({ credPath, baseDir: __dirname });
+    console.log(JSON.stringify(diag));
+    process.exit(0);
+  }
+
+  if (cli.statusJson) {
+    const st = readAgentRuntimeStatus(stateFiles);
+    console.log(JSON.stringify(st));
+    process.exit(0);
+  }
+
+  if (cli.stopAgent) {
+    const st = readAgentRuntimeStatus(stateFiles);
+    if (!st.running || !st.pid) {
+      writeAgentRuntimeStatus(stateFiles.statusPath, { state: "stopped", pid: null });
+      console.log(JSON.stringify({ ok: true, stopped: false, message: "Print Agent is not currently running." }));
+      process.exit(0);
+    }
+    const stopped = await stopPidGracefully(st.pid, 4000);
+    if (stopped) {
+      writeAgentRuntimeStatus(stateFiles.statusPath, { state: "stopped", pid: null });
+      try { if (fs.existsSync(stateFiles.lockPath)) fs.unlinkSync(stateFiles.lockPath); } catch {}
+    }
+    console.log(JSON.stringify({ ok: stopped, stopped, pid: st.pid }));
+    process.exit(stopped ? 0 : 1);
+  }
+
+  if (cli.testPrint) {
+    try {
+      const res = await runCliTestPrint({ printerName: cli.printerName, credPath, baseDir: __dirname });
+      if (cli.jsonOutput) console.log(JSON.stringify(res));
+      else console.log(res.message);
+      process.exit(0);
+    } catch (err) {
+      const msg = err?.message || "Test print failed.";
+      if (cli.jsonOutput) console.log(JSON.stringify({ ok: false, error: msg }));
+      else console.error(msg);
+      process.exit(1);
+    }
+  }
+
   const startup = resolveStartupMode({
     argv: process.argv.slice(2),
     env: process.env,
@@ -3186,14 +3633,30 @@ async function main() {
     );
     console.log(`Saved shop-scoped credentials to ${credPath}`);
     if (startup.cli.pairOnly) {
+      writeAgentRuntimeStatus(stateFiles.statusPath, {
+        state: "stopped",
+        mode: "gateway",
+        shopId: creds.shopId,
+        shopName: creds.shopName || "",
+        deviceId: creds.deviceId,
+        lastError: ""
+      });
       process.exit(0);
     }
-    await runDeviceGatewayMode(creds, credPath);
+    await runDeviceGatewayMode(creds, credPath, { replaceExisting: Boolean(cli.replaceExisting) });
     return;
   }
 
   if (startup.mode === "gateway") {
-    await runDeviceGatewayMode(startup.creds, credPath);
+    try {
+      await runDeviceGatewayMode(startup.creds, credPath, { replaceExisting: Boolean(cli.replaceExisting) });
+    } catch (err) {
+      if (err?.code === "already_running") {
+        console.log(err.message);
+        process.exit(0);
+      }
+      throw err;
+    }
     return;
   }
 
@@ -3237,6 +3700,26 @@ async function main() {
   const maxRetries = Math.max(1, parseInt(process.env.MAX_PRINT_RETRIES || "3", 10));
   const pollFallbackMs = Math.max(5000, parseInt(process.env.POLL_FALLBACK_MS || "30000", 10));
   const printerReportMs = Math.max(10000, parseInt(process.env.PRINTER_REPORT_MS || "12000", 10));
+  const adminLock = await acquireAgentProcessLock({
+    lockPath: stateFiles.lockPath,
+    replaceExisting: Boolean(cli.replaceExisting),
+    meta: { mode: "admin", shopIds }
+  });
+  if (!adminLock.acquired) {
+    console.log(`FastPrint Print Agent is already running (PID ${adminLock.existingPid}). Stop it first or pass --replace.`);
+    process.exit(0);
+  }
+  writeAgentRuntimeStatus(stateFiles.statusPath, {
+    state: "connected",
+    mode: "admin",
+    shopId: shopIds[0] || "",
+    shopName: shopIds.join(", "),
+    deviceId: "direct-admin",
+    lastError: "",
+    lastConnectedAt: new Date().toISOString(),
+    lastHeartbeatAt: new Date().toISOString()
+  });
+
   const basePdfOutputDir = path.resolve(process.env.PDF_OUTPUT_DIR || path.join(__dirname, "saved-pdfs"));
   const desiredPdfPort = parseInt(process.env.PDF_HTTP_PORT || "41975", 10) || 41975;
   const hmacKey = deriveLocalPdfHmacKey();
@@ -3275,6 +3758,8 @@ async function main() {
         console.error("Run setup-agent.ps1 or node setup-agent.js --validate-all to replace secrets\\service-account.json, then restart.");
         runners.forEach(r => r.stop());
         if (pdfServer?.server) { try { pdfServer.server.close(); } catch {} }
+        writeAgentRuntimeStatus(stateFiles.statusPath, { state: "revoked", pid: null, lastError: msg });
+        releaseAgentProcessLock(adminLock.lockPath);
         process.exit(2);
       }
       throw err;
@@ -3289,10 +3774,13 @@ async function main() {
   const shutdown = () => {
     runners.forEach(r => r.stop());
     if (pdfServer?.server) { try { pdfServer.server.close(); } catch {} }
+    writeAgentRuntimeStatus(stateFiles.statusPath, { state: "stopped", pid: null });
+    releaseAgentProcessLock(adminLock.lockPath);
     process.exit(0);
   };
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);
+  process.on("exit", () => releaseAgentProcessLock(adminLock.lockPath));
 }
 
 if (require.main === module) {
@@ -3340,6 +3828,16 @@ module.exports = {
   startLocalPdfServer,
   listPrinters,
   getDefaultPrinter,
+  resolveAgentStateFiles,
+  isPidAlive,
+  acquireAgentProcessLock,
+  releaseAgentProcessLock,
+  writeAgentRuntimeStatus,
+  readAgentRuntimeStatus,
+  checkWindowsSpoolerRunning,
+  runDoctorDiagnostics,
+  runCliTestPrint,
+  runDeviceGatewayMode,
   parsePageRange,
   calculateVerifiedPrice,
   detectImageFormat,

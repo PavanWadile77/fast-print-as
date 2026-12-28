@@ -9,19 +9,43 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $agentDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-Set-Location $agentDir
+Set-Location -LiteralPath $agentDir
+
+$resolveScript = Join-Path $agentDir "resolve-node.ps1"
+if (Test-Path -LiteralPath $resolveScript) {
+  $nodeLine = (& powershell -NoProfile -ExecutionPolicy Bypass -File $resolveScript 2>$null | Out-String).Trim()
+  if (-not $nodeLine) {
+    Write-Host "[FastPrint] Installing Node.js LTS runtime..." -ForegroundColor Cyan
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $resolveScript -InstallIfMissing
+    $nodeLine = (& powershell -NoProfile -ExecutionPolicy Bypass -File $resolveScript 2>$null | Out-String).Trim()
+  }
+  if ($nodeLine) {
+    $parts = $nodeLine -split '\|'
+    if ($parts[0]) { $env:PATH = "$($parts[0]);$env:PATH" }
+  }
+}
 
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
-  Write-Host "[FastPrint] Node.js 18+ is required. Install from https://nodejs.org/" -ForegroundColor Red
+  Write-Host "[FastPrint] Node.js 18+ is required. Run FastPrint-Print-Agent-Setup.exe or install from https://nodejs.org/" -ForegroundColor Red
   exit 1
 }
 
-if (-not (Test-Path (Join-Path $agentDir "node_modules"))) {
+$depsOk = $false
+if (Test-Path -LiteralPath (Join-Path $agentDir "node_modules")) {
+  & node -e "require('@supabase/supabase-js'); require('pdf-lib'); require('pdf-to-printer'); require('firebase-admin');" 2>$null
+  if ($LASTEXITCODE -eq 0) { $depsOk = $true }
+}
+if (-not $depsOk) {
   Write-Host "[FastPrint] Installing Print Agent dependencies..." -ForegroundColor Cyan
-  & npm install --omit=dev --no-audit --no-fund
+  if (Test-Path -LiteralPath (Join-Path $agentDir "package-lock.json")) {
+    & npm ci --omit=dev --no-audit --no-fund
+  } else {
+    & npm install --omit=dev --no-audit --no-fund
+  }
   if ($LASTEXITCODE -ne 0) {
-    Write-Host "[FastPrint] npm install failed." -ForegroundColor Red
+    Write-Host "[FastPrint] npm install failed. Check internet connection or proxy settings." -ForegroundColor Red
     exit 1
   }
 }
@@ -30,8 +54,8 @@ Write-Host ""
 Write-Host "=====================================================" -ForegroundColor Cyan
 Write-Host "  FastPrint Windows Print Agent - Shop Pairing" -ForegroundColor Cyan
 Write-Host "=====================================================" -ForegroundColor Cyan
-Write-Host "1. Sign in to FastPrint Shop Owner Dashboard in your browser."
-Write-Host "2. Open Print Settings -> Connect This Windows PC."
+Write-Host "1. Sign in to FastPrint Shop Owner Dashboard (https://fast-print-shop.web.app)."
+Write-Host "2. Open Print Settings -> Connect a Windows PC."
 Write-Host "3. Click 'Generate Pairing Code' and enter it below."
 Write-Host ""
 
@@ -45,7 +69,6 @@ while ([string]::IsNullOrWhiteSpace($code)) {
   }
 }
 
-$code = ($code -replace '\s+', '').ToUpperInvariant()
 if (-not ($code -match '^[A-Z0-9-]{6,24}$')) {
   Write-Host "Invalid pairing code format. Expected format like FP-ABCD-EFGH." -ForegroundColor Red
   exit 1
@@ -61,7 +84,7 @@ if (-not [string]::IsNullOrWhiteSpace($GatewayUrl)) {
 $exitCode = $LASTEXITCODE
 if ($exitCode -ne 0) {
   Write-Host ""
-  Write-Host "[FastPrint] Pairing failed. Check the code and generate a new one if expired." -ForegroundColor Red
+  Write-Host "[FastPrint] Pairing failed. Verify the code has not expired, check internet connectivity, and generate a new code if needed." -ForegroundColor Red
   exit $exitCode
 }
 

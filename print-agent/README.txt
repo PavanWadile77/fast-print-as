@@ -1,15 +1,10 @@
-FastPrint targeted printer/manual-queue fix
+FastPrint Windows Print Agent v2.1.0
 
-Copy these files into the matching paths in D:\fastprint-supabase:
-- public\app.js
-- public\index.html
-- print-agent\agent.js
+Quick Setup (Windows 10 / Windows 11 64-bit):
+1. Double-click FastPrint-Print-Agent-Setup.exe (recommended) or install-agent.bat.
+2. In your FastPrint Owner Dashboard -> Print Settings -> Connect a Windows PC, click "Generate Pairing Code".
+3. Enter the pairing code in the Setup Wizard and test your connected USB or Network printer.
+4. Select your Printer Output in Print Settings and click "Save Selected Printer".
 
-What changed:
-- app.js: UPI/Razorpay pending orders remain blocked until payment is confirmed. If payment is eligible but the Agent/printer is offline, the owner can use Queue Print / Queue Retry. The job is marked as manually requested and remains queued for the Agent; it is not marked printed.
-- agent.js: removes the blanket AnyDesk-name virtual-printer classification. Windows printer port/status and actual print spooler checks still apply.
-- index.html: updates the app.js cache-busting version so the new script is loaded.
-
-Before copying, back up the original three files. Do not copy any .env or credentials. After copying, run the project tests and deploy only after checking the diff.
-
-The patch does not change index.ts or logic.mjs. Backend eligibility already permits a manually requested paid order while auto-print is off, and it continues to block pending UPI and unverified Razorpay payments.
+See INSTALLATION.md and TROUBLESHOOTING.md for complete instructions and solutions.
+Never store service-account.json, .env, or SUPABASE_SERVICE_ROLE_KEY inside public folders or downloaded bundles.

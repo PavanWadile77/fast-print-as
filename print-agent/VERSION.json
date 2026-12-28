@@ -1,0 +1,12 @@
+{
+  "name": "FastPrint Print Agent",
+  "version": "2.1.0",
+  "minNodeMajor": 18,
+  "recommendedNodeLts": "v22",
+  "gatewayUrl": "https://loxtnccfwlwmfjujrhiq.supabase.co/functions/v1/agent-gateway",
+  "dashboardUrl": "https://fast-print-shop.web.app",
+  "supportedOs": [
+    "Windows 10 (64-bit)",
+    "Windows 11 (64-bit)"
+  ]
+}

@@ -1238,10 +1238,10 @@ function getAgentConnectionState(shop) {
       pillClass: "warn",
       label: hasPriorHeartbeatOrDevice ? "Agent Offline" : "Not Connected",
       notice: isPdfMode
-        ? "Print Agent is offline. Start FastPrint Print Agent on your shop computer to generate PDFs automatically."
+        ? "Print Agent is offline. Open FastPrint Print Agent on your shop computer to generate PDFs automatically."
         : hasPriorHeartbeatOrDevice
-          ? "Print Agent is offline (no recent heartbeat). Start FastPrint Print Agent (start-agent.bat) on your shop computer."
-          : "No Print Agent connected yet. Download Print Agent in Print Settings, or select Save as PDF."
+          ? "Print Agent is offline (no recent heartbeat). Open FastPrint Print Agent on your shop computer."
+          : "No Print Agent connected yet. Download the Windows Installer (.exe) in Print Settings, or select Save as PDF."
     };
   }
   if (isPdfMode) {
@@ -1403,10 +1403,10 @@ function fillOwner(s) {
     }
   }
   const agentConnError = connState.isPdfMode
-    ? String(s.agent_error || (!connState.connected ? "Agent connection error: Start Print Agent (start-agent.bat) so Save as PDF jobs process automatically into your local output folder." : "")).trim()
+    ? String(s.agent_error || (!connState.connected ? "Agent connection error: Open FastPrint Print Agent (or run FastPrint-Print-Agent-Setup.exe) so Save as PDF jobs process automatically into your local output folder." : "")).trim()
     : (String(s.agent_error || "").trim() ||
       (!connState.connected
-        ? "Agent connection error: No heartbeat received from Windows Print Agent. Start print-agent (start-agent.bat) or switch Printer Output to Save as PDF."
+        ? "Agent connection error: No heartbeat received from Windows Print Agent. Open FastPrint Print Agent (or run FastPrint-Print-Agent-Setup.exe), or switch Printer Output to Save as PDF."
         : connState.printerStatus === "offline" || connState.printerStatus === "paused"
           ? connState.notice
           : (allDetected.length && !selectableEntries.length

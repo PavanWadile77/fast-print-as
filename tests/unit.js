@@ -3101,7 +3101,158 @@ async function main() {
   }
   console.log("PASS 20. Colorful dashboard, required name, optional mobile, UTF-8 encoding & rules contracts verified");
 
-  console.log("\nAll 20 offline unit test groups passed.");
+  // 21. Windows Print Agent One-Click Installer (.exe), Non-Admin Node Setup, Unicode Paths, Single-Instance Lock & Error Matrix
+  {
+    const bundleMod = require("../scripts/build-agent-bundle.js");
+    const winBuilder = require("../scripts/build-windows-installer.js");
+    const instTmp = fs.mkdtempSync(path.join(os.tmpdir(), "fp-win-inst-"));
+    try {
+      // 21a. Name-alone virtual classification MUST NOT mark USB/Network printers as virtual
+      assert.strictEqual(agentMod.isVirtualPrinter("Office PDF Printer", "HP Universal Printing PCL 6", "USB001"), false);
+      assert.strictEqual(agentMod.isVirtualPrinter("Counter Fax Station", "Brother HL Driver", "WSD-4567"), false);
+      assert.strictEqual(agentMod.isVirtualPrinter("AnyDesk Printer", "AnyDesk v4 Printer Driver", "AD_Port"), false);
+      assert.strictEqual(agentMod.isVirtualPrinter("Custom Printer", "Microsoft Print To PDF", "PORTPROMPT:"), true);
+      assert.strictEqual(agentMod.isVirtualPrinter("OneNote (Desktop)", "Send to Microsoft OneNote 16 Driver", "nul:"), true);
+
+      // 21b. CLI flag parsing for diagnostics, test-print, replace & single-instance lock
+      const cliDiag = agentMod.parseAgentCliArgs(["--inspect-printers-json", "--include-virtual", "--doctor-json", "--test-print", "--printer=Canon G3010", "--replace", "--stop", "--status-json", "--json"]);
+      assert.strictEqual(cliDiag.inspectPrintersJson, true);
+      assert.strictEqual(cliDiag.includeVirtual, true);
+      assert.strictEqual(cliDiag.doctorJson, true);
+      assert.strictEqual(cliDiag.testPrint, true);
+      assert.strictEqual(cliDiag.printerName, "Canon G3010");
+      assert.strictEqual(cliDiag.replaceExisting, true);
+      assert.strictEqual(cliDiag.stopAgent, true);
+      assert.strictEqual(cliDiag.statusJson, true);
+      assert.strictEqual(cliDiag.jsonOutput, true);
+
+      // 21c. Single-instance PID lockfile + status telemetry
+      const lockDir = path.join(instTmp, "lock-state");
+      const lockFile = path.join(lockDir, ".agent.pid.json");
+      const statusFile = path.join(lockDir, ".agent-status.json");
+      fs.mkdirSync(lockDir, { recursive: true });
+      // Stale dead PID must clear automatically
+      fs.writeFileSync(lockFile, JSON.stringify({ pid: 9999999, mode: "gateway" }));
+      const staleAcq = await agentMod.acquireAgentProcessLock({ lockPath: lockFile, meta: { mode: "gateway", shopId: "sLock" } });
+      assert.strictEqual(staleAcq.acquired, true);
+      // Active live sibling process must block duplicate start unless replaceExisting=true
+      const { spawn } = require("child_process");
+      const blocker = spawn(process.execPath, ["-e", "setTimeout(()=>{}, 15000);"], { stdio: "ignore" });
+      try {
+        fs.writeFileSync(lockFile, JSON.stringify({ pid: blocker.pid, mode: "gateway", shopId: "sLock" }));
+        const dupBlocked = await agentMod.acquireAgentProcessLock({ lockPath: lockFile, replaceExisting: false, meta: { mode: "gateway" } });
+        assert.strictEqual(dupBlocked.acquired, false);
+        assert.strictEqual(dupBlocked.existingPid, blocker.pid);
+      } finally {
+        try { blocker.kill(); } catch {}
+      }
+      agentMod.writeAgentRuntimeStatus(statusFile, { state: "connected", shopId: "sLock", shopName: "Lock Shop", selectedPrinter: "Canon G3010" });
+      const rtRead = agentMod.readAgentRuntimeStatus({ lockPath: lockFile, statusPath: statusFile });
+      assert.strictEqual(rtRead.status.state, "connected");
+      assert.strictEqual(rtRead.status.shopName, "Lock Shop");
+
+      // 21d. CLI Test Print error diagnostics for stopped Spooler, offline & missing printers
+      const dummyTestOrderPdf = await agentMod.buildTestPagePdf({ shop_name: "Demo Shop" }, "Canon G3010");
+      assert(dummyTestOrderPdf.length > 500);
+      await assert.rejects(
+        agentMod.runCliTestPrint({
+          printerName: "Canon G3010",
+          spoolInspectFn: async () => ({ spoolerRunning: false, exists: true, name: "Canon G3010", portName: "USB001", norm: { online: true, status: "Normal", paused: false }, jobs: [] })
+        }),
+        /Spooler service is not running/i
+      );
+      await assert.rejects(
+        agentMod.runCliTestPrint({
+          printerName: "Save as PDF"
+        }),
+        /not a physical printer/i
+      );
+
+      // 21e. Invalid, expired, and network-failed pairing attempts do NOT write corrupt .device.json
+      const badPairCred = path.join(instTmp, "bad-pair", ".device.json");
+      await assert.rejects(
+        agentMod.pairDeviceWithGateway({
+          pairingCode: "FP-BAD-CODE",
+          gatewayUrl: "https://mock-gw.local",
+          credPath: badPairCred,
+          fetchImpl: async () => new Response(JSON.stringify({ code: "invalid_code", error: "Invalid pairing code." }), { status: 400 })
+        }),
+        /Invalid pairing code/i
+      );
+      await assert.rejects(
+        agentMod.pairDeviceWithGateway({
+          pairingCode: "FP-OLD-CODE",
+          gatewayUrl: "https://mock-gw.local",
+          credPath: badPairCred,
+          fetchImpl: async () => new Response(JSON.stringify({ code: "expired_code", error: "Pairing code expired." }), { status: 410 })
+        }),
+        /expired/i
+      );
+      await assert.rejects(
+        agentMod.pairDeviceWithGateway({
+          pairingCode: "FP-NET-DOWN",
+          gatewayUrl: "https://mock-gw.local",
+          credPath: badPairCred,
+          fetchImpl: async () => { throw new Error("connect ECONNREFUSED"); }
+        }),
+        /ECONNREFUSED/i
+      );
+      assert.strictEqual(fs.existsSync(badPairCred), false, "Failed pairing must never leave partial .device.json");
+
+      // 21f. Batch & PowerShell script hardening contracts (space/Unicode paths, goto loop, non-winget fallback, non-ASCII VBS removed)
+      const startBatNow = fs.readFileSync(path.join(repoRoot, "print-agent", "start-agent.bat"), "utf8");
+      const installBatNow = fs.readFileSync(path.join(repoRoot, "print-agent", "install-agent.bat"), "utf8");
+      const resolveNodePs1 = fs.readFileSync(path.join(repoRoot, "print-agent", "resolve-node.ps1"), "utf8");
+      const autostartPs1 = fs.readFileSync(path.join(repoRoot, "print-agent", "install-autostart.ps1"), "utf8");
+      const pairPs1 = fs.readFileSync(path.join(repoRoot, "print-agent", "pair-agent.ps1"), "utf8");
+      const htmlNow = fs.readFileSync(path.join(repoRoot, "public", "index.html"), "utf8");
+
+      assert(startBatNow.includes("goto loop"), "start-agent.bat must loop cleanly back to :loop on reconnect");
+      assert(startBatNow.includes("pushd \"%~dp0\"") && startBatNow.includes("chcp 65001"), "start-agent.bat must support space & UTF-8 paths cleanly");
+      assert(startBatNow.includes("resolve-node.ps1") && startBatNow.includes("require('pdf-to-printer')"), "start-agent.bat must verify Node >= 18 and dependency integrity");
+      assert(installBatNow.includes("FastPrint-Print-Agent-Setup.exe") && installBatNow.includes("resolve-node.ps1") && installBatNow.includes("pause"));
+      assert(resolveNodePs1.includes("nodejs.org/dist/latest-v22.x") && resolveNodePs1.includes("SHA256"), "resolve-node.ps1 must support verified Node LTS setup without relying only on winget");
+      assert(!autostartPs1.includes("-Encoding ASCII"), "install-autostart.ps1 must never write ASCII .vbs paths that corrupt Unicode folders");
+      assert(autostartPs1.includes("FastPrint Print Agent.lnk") && autostartPs1.includes("-LiteralPath"), "install-autostart.ps1 must use standard-user Startup shortcut cleanly");
+      assert(pairPs1.includes("-LiteralPath") && pairPs1.includes("resolve-node.ps1"));
+      assert(htmlNow.includes('id="downloadAgentBtn"') && htmlNow.includes('FastPrint-Print-Agent-Setup.exe') && htmlNow.includes('id="downloadAgentZipBtn"'));
+      assert(fs.existsSync(path.join(repoRoot, "print-agent", "INSTALLATION.md")) && fs.existsSync(path.join(repoRoot, "print-agent", "TROUBLESHOOTING.md")) && fs.existsSync(path.join(repoRoot, "print-agent", "VERSION.json")));
+
+      // 21g. Compile/verify FastPrint-Print-Agent-Setup.exe + extraction into Space+Unicode path + upgrade credential preservation (Windows)
+      if (process.platform === "win32") {
+        const { execFileSync } = require("child_process");
+        const stageExe = path.join(instTmp, "FastPrint-Print-Agent-Setup.exe");
+        const stageZip = path.join(instTmp, "fastprint-print-agent.zip");
+        const built = winBuilder.buildWindowsInstaller({ outExePath: stageExe });
+        assert(fs.existsSync(built.outExePath) && built.exeBytes > 50000);
+        const packed = bundleMod.buildAgentBundle({ outPath: stageZip, setupExePath: built.outExePath, includeSetupExe: true });
+        const packedEntries = bundleMod.verifyAgentZipBuffer(fs.readFileSync(packed.outPath));
+        assert(packedEntries.some(e => e.name === "fastprint-print-agent/FastPrint-Print-Agent-Setup.exe"));
+        assert(packedEntries.some(e => e.name === "fastprint-print-agent/INSTALLATION.md"));
+        assert(packedEntries.some(e => e.name === "fastprint-print-agent/TROUBLESHOOTING.md"));
+
+        const scJson = JSON.parse(execFileSync(built.outExePath, ["--self-check"], { encoding: "utf8", windowsHide: true }).trim());
+        assert.strictEqual(scJson.ok, true);
+        assert.strictEqual(scJson.embeddedPayload, true);
+        assert.strictEqual(scJson.version, "2.1.0");
+
+        const unicodeExtractDir = path.join(instTmp, "FastPrint Shop प्रिंट (1)");
+        fs.mkdirSync(unicodeExtractDir, { recursive: true });
+        const preExistingDevice = JSON.stringify({ shopId: "shop_keep", shopName: "Keep Me", deviceId: "dev_keep", deviceSecret: "sec_keep" });
+        fs.writeFileSync(path.join(unicodeExtractDir, ".device.json"), preExistingDevice, "utf8");
+        execFileSync(built.outExePath, ["--extract-only", unicodeExtractDir], { encoding: "utf8", windowsHide: true });
+        assert(fs.existsSync(path.join(unicodeExtractDir, "agent.js")));
+        assert(fs.existsSync(path.join(unicodeExtractDir, "INSTALLATION.md")));
+        assert(fs.existsSync(path.join(unicodeExtractDir, "resolve-node.ps1")));
+        assert.strictEqual(fs.readFileSync(path.join(unicodeExtractDir, ".device.json"), "utf8"), preExistingDevice, "Installer upgrade extraction must preserve existing .device.json");
+      }
+    } finally {
+      fs.rmSync(instTmp, { recursive: true, force: true });
+    }
+  }
+  console.log("PASS 21. Windows Print Agent Setup.exe, Node LTS fallback, Unicode paths, single-instance lock & diagnostics verified");
+
+  console.log("\nAll 21 offline unit test groups passed.");
 }
 
 main().catch(err => {

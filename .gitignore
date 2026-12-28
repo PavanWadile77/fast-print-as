@@ -9,6 +9,10 @@ print-agent/run-agent-hidden.vbs
 print-agent/saved-pdfs/
 .device.json
 print-agent/.device.json
+.agent.pid.json
+.agent-status.json
+print-agent/.agent.pid.json
+print-agent/.agent-status.json
 
 # Environment & credentials (NEVER commit secrets, tokens, keystores, or service accounts)
 .env

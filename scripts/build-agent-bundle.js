@@ -8,19 +8,28 @@ const zlib = require("zlib");
 const ROOT_DIR = path.resolve(__dirname, "..");
 const AGENT_SRC_DIR = path.join(ROOT_DIR, "print-agent");
 const OUT_ZIP_PATH = path.join(ROOT_DIR, "public", "downloads", "fastprint-print-agent.zip");
+const DEFAULT_SETUP_EXE_PATH = path.join(ROOT_DIR, "public", "downloads", "FastPrint-Print-Agent-Setup.exe");
 const ZIP_ROOT_FOLDER = "fastprint-print-agent";
 
 const ALLOWED_BUNDLE_FILES = [
   "package.json",
   "agent.js",
+  "resolve-node.ps1",
   "install-agent.bat",
   "start-agent.bat",
   "pair-agent.ps1",
   "install-autostart.ps1",
+  "VERSION.json",
+  "INSTALLATION.md",
+  "TROUBLESHOOTING.md",
+  "README.md",
   "README.txt"
 ];
 
-const OPTIONAL_BUNDLE_FILES = ["package-lock.json"];
+const OPTIONAL_BUNDLE_FILES = [
+  "package-lock.json",
+  "FastPrint-Print-Agent-Setup.exe"
+];
 
 const BANNED_CONTENT_PATTERNS = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
@@ -76,12 +85,12 @@ function buildZipBuffer(entries) {
     const payload = useDeflate ? compressed : raw;
     const method = useDeflate ? 8 : 0;
     const crc = crc32(raw);
-    const { dosTime, dosDate } = toDosTimeDate(entry.mtime || new Date("2026-12-19T00:00:00Z"));
+    const { dosTime, dosDate } = toDosTimeDate(entry.mtime || new Date("2026-12-28T00:00:00Z"));
 
     const localHdr = Buffer.alloc(30);
     localHdr.writeUInt32LE(0x04034b50, 0);
     localHdr.writeUInt16LE(20, 4);
-    localHdr.writeUInt16LE(0x0800, 6); // UTF-8 filename flag
+    localHdr.writeUInt16LE(0x0800, 6);
     localHdr.writeUInt16LE(method, 8);
     localHdr.writeUInt16LE(dosTime, 10);
     localHdr.writeUInt16LE(dosDate, 12);
@@ -179,8 +188,21 @@ function readZipEntries(zipBuf) {
 
 function assertSafeBundleFile(relPath, buf) {
   const base = path.basename(relPath).toLowerCase();
-  if (base.startsWith(".env") || base === ".device.json" || base.includes("service-account") || relPath.includes("secrets/")) {
+  if (
+    base.startsWith(".env") ||
+    base === ".device.json" ||
+    base === ".agent.pid.json" ||
+    base === ".agent-status.json" ||
+    base.includes("service-account") ||
+    relPath.includes("secrets/")
+  ) {
     throw new Error(`Blocked secret or private file from bundle: ${relPath}`);
+  }
+  if (base === "fastprint-print-agent-setup.exe") {
+    if (buf.length < 20000 || buf.subarray(0, 2).toString("ascii") !== "MZ") {
+      throw new Error(`Invalid Windows PE executable in bundle: ${relPath}`);
+    }
+    return;
   }
   const text = buf.toString("utf8");
   for (const re of BANNED_CONTENT_PATTERNS) {
@@ -211,16 +233,15 @@ function verifyAgentZipBuffer(zipBuf) {
   return entries.map(e => ({ name: e.name, bytes: e.content.length }));
 }
 
-function buildAgentBundle({ srcDir = AGENT_SRC_DIR, outPath = OUT_ZIP_PATH } = {}) {
-  const filesToPack = [...ALLOWED_BUNDLE_FILES];
-  for (const optFile of OPTIONAL_BUNDLE_FILES) {
-    if (fs.existsSync(path.join(srcDir, optFile))) {
-      filesToPack.push(optFile);
-    }
-  }
-
+function buildAgentBundle({
+  srcDir = AGENT_SRC_DIR,
+  outPath = OUT_ZIP_PATH,
+  setupExePath = DEFAULT_SETUP_EXE_PATH,
+  includeSetupExe = true
+} = {}) {
   const entries = [];
-  for (const rel of filesToPack) {
+
+  for (const rel of ALLOWED_BUNDLE_FILES) {
     const abs = path.join(srcDir, rel);
     if (!fs.existsSync(abs)) {
       throw new Error(`Missing required agent file for bundle: ${abs}`);
@@ -233,6 +254,33 @@ function buildAgentBundle({ srcDir = AGENT_SRC_DIR, outPath = OUT_ZIP_PATH } = {
       data: raw,
       mtime: st.mtime
     });
+  }
+
+  for (const optFile of OPTIONAL_BUNDLE_FILES) {
+    if (optFile === "FastPrint-Print-Agent-Setup.exe") {
+      if (includeSetupExe && setupExePath && fs.existsSync(setupExePath)) {
+        const raw = fs.readFileSync(setupExePath);
+        assertSafeBundleFile(optFile, raw);
+        const st = fs.statSync(setupExePath);
+        entries.push({
+          name: `${ZIP_ROOT_FOLDER}/${optFile}`,
+          data: raw,
+          mtime: st.mtime
+        });
+      }
+      continue;
+    }
+    const abs = path.join(srcDir, optFile);
+    if (fs.existsSync(abs)) {
+      const raw = fs.readFileSync(abs);
+      assertSafeBundleFile(optFile, raw);
+      const st = fs.statSync(abs);
+      entries.push({
+        name: `${ZIP_ROOT_FOLDER}/${optFile}`,
+        data: raw,
+        mtime: st.mtime
+      });
+    }
   }
 
   const zipBuf = buildZipBuffer(entries);
@@ -259,7 +307,10 @@ if (require.main === module) {
 
 module.exports = {
   ALLOWED_BUNDLE_FILES,
+  OPTIONAL_BUNDLE_FILES,
+  BANNED_CONTENT_PATTERNS,
   OUT_ZIP_PATH,
+  DEFAULT_SETUP_EXE_PATH,
   ZIP_ROOT_FOLDER,
   buildZipBuffer,
   readZipEntries,

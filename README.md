@@ -21,11 +21,12 @@ Live Web Application: [https://fast-print-shop.web.app](https://fast-print-shop.
 - **Automated Print Queue & Privacy Cleanup:** Physical printer execution and `Save as PDF` workflow with immediate post-completion cleanup of uploaded documents (`Delete immediately after successful print`).
 - **Owner Subscriptions (Razorpay):** Weekly (`₹49` / 7 days), Monthly (`₹149` / 28 days), and Yearly (`₹999` / 365 days) plans activated only after HMAC-SHA256 signature + Razorpay API payment verification inside the `razorpay-payment` Edge Function.
 
-### Multi-Shop Windows Print Agent (`print-agent/`)
+### Multi-Shop Windows Print Agent (`print-agent/` & `installer/`)
+- **One-Click GUI Installer (`FastPrint-Print-Agent-Setup.exe`):** Branded Windows 10/11 64-bit setup wizard and Control Center (`installer/FastPrintAgentApp.cs`) requiring no administrator rights (`%LOCALAPPDATA%\FastPrint\PrintAgent`) and no `winget` dependency (SHA-256 verified official Node.js 22 LTS fallback included).
 - **Device Pairing Gateway Mode:** Shop owners generate a one-time pairing code in **Print Settings** (`agent-gateway` Edge Function) to connect a Windows PC cleanly with `.device.json` short-lived refreshable shop tokens — no Firebase Admin service-account files needed on shop PCs.
-- **Automatic Windows Printer Discovery:** Polls installed USB, Wi-Fi, and network printers (`Get-Printer` / `Win32_Printer`), detects offline/default status, and supports virtual printers optionally.
-- **Direct Printing & Save as PDF:** Prints through Windows Spooler (`pdf-to-printer`) or saves verified PDFs (`pdf-lib`, optional LibreOffice conversion for `.doc`/`.docx`), with single-shop or comma-separated multi-shop (`SHOP_IDS`) isolation.
-- **Clean Distribution Bundle:** `scripts/build-agent-bundle.js` packages `public/downloads/fastprint-print-agent.zip` with zero credentials included.
+- **Automatic Windows Printer Discovery:** Polls installed USB, Wi-Fi, and network printers (`Get-Printer` / `Win32_Printer`), detects driver/port/connection type/offline/default status without misclassifying by name alone, and supports virtual printers optionally.
+- **Background Service & Controls:** Built-in single-instance process guard (`.agent.pid.json`), live status telemetry (`.agent-status.json`), Start / Stop / Restart controls, system tray background mode, and Test Print diagnostics.
+- **Clean Distribution Bundle:** `npm run build:installer` builds both `public/downloads/FastPrint-Print-Agent-Setup.exe` and `public/downloads/fastprint-print-agent.zip` with zero credentials included.
 
 ---
 
@@ -44,13 +45,20 @@ Live Web Application: [https://fast-print-shop.web.app](https://fast-print-shop.
 │   ├── supabase-config.js      # Public Supabase project & Edge Function endpoints
 │   └── downloads/              # Generated secretless Print Agent ZIP bundle
 ├── print-agent/                # Windows/Linux local Print Agent
-│   ├── agent.js                # Multi-shop Gateway & Admin print queue worker
+│   ├── agent.js                # Multi-shop Gateway & Admin print queue worker + CLI diagnostics
+│   ├── resolve-node.ps1        # Non-admin Node.js >= 18 + npm resolver / LTS setup helper
 │   ├── setup-agent.js          # Credential & connectivity validation CLI
 │   ├── pair-agent.ps1          # One-time pairing workflow for SaaS mode
-│   ├── install-agent.bat       # Windows installer & dependency setup
+│   ├── install-agent.bat       # Launches Setup.exe or CLI setup fallback (/cli)
 │   ├── start-agent.bat         # Reconnecting launcher (Gateway default, /admin optional)
-│   ├── install-autostart.ps1   # Optional Windows logon startup registration
+│   ├── install-autostart.ps1   # Standard-user Startup shortcut & logon registration
+│   ├── INSTALLATION.md         # Windows 10/11 Setup Wizard & ZIP guide
+│   ├── TROUBLESHOOTING.md      # Diagnostics for Spooler, SmartScreen, pairing & network
+│   ├── VERSION.json            # Release version & minimum runtime metadata
 │   └── .env.example            # Environment variable template (placeholders only)
+├── installer/
+│   ├── FastPrintAgentApp.cs    # .NET WinForms Setup Wizard & Print Agent Control Center
+│   └── app.manifest            # High-DPI + Windows 10/11 compatibility manifest
 ├── supabase/
 │   ├── config.toml             # Edge Function verify_jwt configuration
 │   ├── migrations/             # Private `print-files` Storage bucket & MIME/size policy
@@ -60,7 +68,8 @@ Live Web Application: [https://fast-print-shop.web.app](https://fast-print-shop.
 │       └── agent-gateway/      # One-time pairing, token refresh, printer telemetry & job polling
 ├── android/                    # Capacitor Android wrapper (`com.company.FastPrint`)
 ├── scripts/
-│   └── build-agent-bundle.js   # Builds secretless Print Agent download archive
+│   ├── build-agent-bundle.js   # Builds secretless Print Agent ZIP release archive
+│   └── build-windows-installer.js # Compiles FastPrint-Print-Agent-Setup.exe + ZIP release
 ├── admin/
 │   └── activate-plan.js        # Trusted Firebase Admin CLI for manual subscription operations
 ├── tests/
@@ -145,7 +154,10 @@ npm run test:unit
 # Full Firebase Auth + Firestore + Hosting Emulator integration suite (20 suites)
 npm test
 
-# Rebuild the secretless downloadable Print Agent ZIP
+# Build FastPrint-Print-Agent-Setup.exe + fastprint-print-agent.zip
+npm run build:installer
+
+# Rebuild the secretless downloadable Print Agent ZIP only
 npm run build:agent-zip
 ```
 
