@@ -2536,6 +2536,8 @@ async function run() {
     const verifiedZipEntries = bundleMod.verifyAgentZipBuffer(zipBuf);
     assert(verifiedZipEntries.length >= 13);
     assert(verifiedZipEntries.some(e => e.name === "fastprint-print-agent/FastPrint-Print-Agent-Setup.exe"));
+    assert(verifiedZipEntries.some(e => e.name === "fastprint-print-agent/README.txt"));
+    assert(verifiedZipEntries.some(e => e.name === "fastprint-print-agent/advanced-cli/agent.js"));
     const homeResp = await fetch(`${HOSTING_URL}/`);
     assert.strictEqual(homeResp.status, 200);
     const homeHtml = await homeResp.text();

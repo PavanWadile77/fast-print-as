@@ -1998,8 +1998,14 @@ async function main() {
     const bundleRes = bundleMod.buildAgentBundle();
     assert(fs.existsSync(bundleRes.outPath), "Downloadable agent zip must exist in public/downloads/");
     const zipEntries = bundleMod.verifyAgentZipBuffer(fs.readFileSync(bundleRes.outPath));
-    assert(zipEntries.some(e => e.name === "fastprint-print-agent/install-agent.bat"));
-    assert(zipEntries.some(e => e.name === "fastprint-print-agent/agent.js"));
+    const hasSetupTop = zipEntries.some(e => e.name === "fastprint-print-agent/FastPrint-Print-Agent-Setup.exe");
+    const expectedPrefix = hasSetupTop ? "fastprint-print-agent/advanced-cli/" : "fastprint-print-agent/";
+    assert(zipEntries.some(e => e.name === `${expectedPrefix}install-agent.bat`));
+    assert(zipEntries.some(e => e.name === `${expectedPrefix}agent.js`));
+    if (hasSetupTop) {
+      const topFiles = zipEntries.filter(e => !e.name.slice("fastprint-print-agent/".length).includes("/")).map(e => e.name);
+      assert.deepStrictEqual(topFiles.sort(), ["fastprint-print-agent/FastPrint-Print-Agent-Setup.exe", "fastprint-print-agent/README.txt"]);
+    }
 
     // 19b. Startup mode & CLI arg resolution preserves Admin Direct Mode and adds SaaS Device Mode
     const saasTmp = fs.mkdtempSync(path.join(os.tmpdir(), "fp-saas-unit-"));
@@ -3215,7 +3221,10 @@ async function main() {
       assert(!autostartPs1.includes("-Encoding ASCII"), "install-autostart.ps1 must never write ASCII .vbs paths that corrupt Unicode folders");
       assert(autostartPs1.includes("FastPrint Print Agent.lnk") && autostartPs1.includes("-LiteralPath"), "install-autostart.ps1 must use standard-user Startup shortcut cleanly");
       assert(pairPs1.includes("-LiteralPath") && pairPs1.includes("resolve-node.ps1"));
-      assert(htmlNow.includes('id="downloadAgentBtn"') && htmlNow.includes('fastprint-print-agent.zip') && htmlNow.includes('FastPrint-Print-Agent-Setup.exe'));
+      assert(htmlNow.includes('id="downloadAgentBtn"') && htmlNow.includes('fastprint-print-agent.zip'));
+      const csSrcNow = fs.readFileSync(path.join(repoRoot, "installer", "FastPrintAgentApp.cs"), "utf8");
+      assert(csSrcNow.includes("ScrubSecrets") && csSrcNow.includes("MigratePreservedConfigToAppDir") && csSrcNow.includes("TargetAppSubDir"));
+      assert(csSrcNow.includes('StartMenuShortcutName = "FastPrint Print Agent.lnk"') && csSrcNow.includes("Open Control Center"));
       const publicFiles = [];
       (function walkPub(dir) {
         for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -3227,7 +3236,7 @@ async function main() {
       assert(!publicFiles.some(f => /\.(exe|apk|msi|bat|ps1)$/i.test(f)), `Firebase public/ must not contain raw executables/APKs: ${publicFiles.join(", ")}`);
       assert(fs.existsSync(path.join(repoRoot, "print-agent", "INSTALLATION.md")) && fs.existsSync(path.join(repoRoot, "print-agent", "TROUBLESHOOTING.md")) && fs.existsSync(path.join(repoRoot, "print-agent", "VERSION.json")));
 
-      // 21g. Compile/verify FastPrint-Print-Agent-Setup.exe + extraction into Space+Unicode path + upgrade credential preservation (Windows)
+      // 21g. Compile/verify FastPrint-Print-Agent-Setup.exe, clean top-level ZIP layout, Marathi/Space paths & upgrade preservation (Windows)
       if (process.platform === "win32") {
         const { execFileSync } = require("child_process");
         const stageExe = path.join(instTmp, "FastPrint-Print-Agent-Setup.exe");
@@ -3236,24 +3245,67 @@ async function main() {
         assert(fs.existsSync(built.outExePath) && built.exeBytes > 50000);
         const packed = bundleMod.buildAgentBundle({ outPath: stageZip, setupExePath: built.outExePath, includeSetupExe: true });
         const packedEntries = bundleMod.verifyAgentZipBuffer(fs.readFileSync(packed.outPath));
-        assert(packedEntries.some(e => e.name === "fastprint-print-agent/FastPrint-Print-Agent-Setup.exe"));
-        assert(packedEntries.some(e => e.name === "fastprint-print-agent/INSTALLATION.md"));
-        assert(packedEntries.some(e => e.name === "fastprint-print-agent/TROUBLESHOOTING.md"));
+        const topLevelOnly = packedEntries.filter(e => !e.name.slice("fastprint-print-agent/".length).includes("/")).map(e => e.name).sort();
+        assert.deepStrictEqual(
+          topLevelOnly,
+          ["fastprint-print-agent/FastPrint-Print-Agent-Setup.exe", "fastprint-print-agent/README.txt"],
+          "Top-level extracted ZIP must expose only Setup.exe + README.txt, keeping CLI/technical files inside advanced-cli/"
+        );
+        assert(packedEntries.some(e => e.name === "fastprint-print-agent/advanced-cli/agent.js"));
+        assert(packedEntries.some(e => e.name === "fastprint-print-agent/advanced-cli/INSTALLATION.md"));
+        assert(packedEntries.some(e => e.name === "fastprint-print-agent/advanced-cli/TROUBLESHOOTING.md"));
 
         const scJson = JSON.parse(execFileSync(built.outExePath, ["--self-check"], { encoding: "utf8", windowsHide: true }).trim());
         assert.strictEqual(scJson.ok, true);
         assert.strictEqual(scJson.embeddedPayload, true);
         assert.strictEqual(scJson.version, "2.1.0");
 
-        const unicodeExtractDir = path.join(instTmp, "FastPrint Shop प्रिंट (1)");
-        fs.mkdirSync(unicodeExtractDir, { recursive: true });
-        const preExistingDevice = JSON.stringify({ shopId: "shop_keep", shopName: "Keep Me", deviceId: "dev_keep", deviceSecret: "sec_keep" });
-        fs.writeFileSync(path.join(unicodeExtractDir, ".device.json"), preExistingDevice, "utf8");
-        execFileSync(built.outExePath, ["--extract-only", unicodeExtractDir], { encoding: "utf8", windowsHide: true });
-        assert(fs.existsSync(path.join(unicodeExtractDir, "agent.js")));
-        assert(fs.existsSync(path.join(unicodeExtractDir, "INSTALLATION.md")));
-        assert(fs.existsSync(path.join(unicodeExtractDir, "resolve-node.ps1")));
-        assert.strictEqual(fs.readFileSync(path.join(unicodeExtractDir, ".device.json"), "utf8"), preExistingDevice, "Installer upgrade extraction must preserve existing .device.json");
+        // 21h. Install into Marathi + spaces directory with legacy root .device.json -> migrates/preserves inside app\ while leaving EXE cleanly at root
+        const legacySourceDir = path.join(instTmp, "Legacy Paired Source");
+        fs.mkdirSync(legacySourceDir, { recursive: true });
+        const preExistingDevice = JSON.stringify({
+          shopId: "shop_keep",
+          shopName: "Keep Me Marathi Print",
+          deviceId: "dev_keep",
+          deviceSecret: "sec_keep_never_expose"
+        });
+        fs.writeFileSync(path.join(legacySourceDir, ".device.json"), preExistingDevice, "utf8");
+
+        const marathiInstallRoot = path.join(instTmp, "FastPrint मराठी शॉप (1)");
+        execFileSync(
+          built.outExePath,
+          ["--install-app-dir", marathiInstallRoot, "--migrate-from", legacySourceDir],
+          { encoding: "utf8", windowsHide: true }
+        );
+        assert(fs.existsSync(path.join(marathiInstallRoot, "FastPrint-Print-Agent.exe")), "Installed manager EXE must exist at app root");
+        assert(!fs.existsSync(path.join(marathiInstallRoot, "agent.js")), "Technical agent.js must stay tucked inside app/ subfolder");
+        const marathiAppDir = path.join(marathiInstallRoot, "app");
+        assert(fs.existsSync(path.join(marathiAppDir, "agent.js")));
+        assert(fs.existsSync(path.join(marathiAppDir, "INSTALLATION.md")));
+        assert(fs.existsSync(path.join(marathiAppDir, "resolve-node.ps1")));
+        assert.strictEqual(
+          fs.readFileSync(path.join(marathiAppDir, ".device.json"), "utf8"),
+          preExistingDevice,
+          "Installer migration must preserve existing paired .device.json inside app/ during upgrade"
+        );
+
+        // 21i. Reinstall/upgrade over existing paired install must keep .device.json untouched and output zero secrets in --doctor-json
+        execFileSync(built.outExePath, ["--install-app-dir", marathiInstallRoot], { encoding: "utf8", windowsHide: true });
+        assert.strictEqual(fs.readFileSync(path.join(marathiAppDir, ".device.json"), "utf8"), preExistingDevice);
+        const docOut = execFileSync(
+          process.execPath,
+          [path.join(marathiAppDir, "agent.js"), "--doctor-json"],
+          {
+            cwd: marathiAppDir,
+            env: { ...process.env, AGENT_DEVICE_CREDENTIALS: path.join(marathiAppDir, ".device.json"), NODE_PATH: path.join(repoRoot, "print-agent", "node_modules") },
+            encoding: "utf8",
+            windowsHide: true
+          }
+        );
+        assert(!docOut.includes("sec_keep_never_expose"), "Diagnostics output MUST NEVER expose deviceSecret");
+        const docParsed = JSON.parse(docOut.trim());
+        assert.strictEqual(docParsed.paired, true);
+        assert.strictEqual(docParsed.device.shopId, "shop_keep");
       }
     } finally {
       fs.rmSync(instTmp, { recursive: true, force: true });

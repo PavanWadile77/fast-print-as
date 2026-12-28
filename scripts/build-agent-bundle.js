@@ -10,8 +10,9 @@ const AGENT_SRC_DIR = path.join(ROOT_DIR, "print-agent");
 const OUT_ZIP_PATH = path.join(ROOT_DIR, "public", "downloads", "fastprint-print-agent.zip");
 const DEFAULT_SETUP_EXE_PATH = path.join(ROOT_DIR, "release-files", "FastPrint-Print-Agent-Setup.exe");
 const ZIP_ROOT_FOLDER = "fastprint-print-agent";
+const CLI_SUBFOLDER = "advanced-cli";
 
-const ALLOWED_BUNDLE_FILES = [
+const ALLOWED_CLI_RUNTIME_FILES = [
   "package.json",
   "agent.js",
   "resolve-node.ps1",
@@ -26,10 +27,7 @@ const ALLOWED_BUNDLE_FILES = [
   "README.txt"
 ];
 
-const OPTIONAL_BUNDLE_FILES = [
-  "package-lock.json",
-  "FastPrint-Print-Agent-Setup.exe"
-];
+const OPTIONAL_CLI_RUNTIME_FILES = ["package-lock.json"];
 
 const BANNED_CONTENT_PATTERNS = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
@@ -214,20 +212,32 @@ function assertSafeBundleFile(relPath, buf) {
 
 function verifyAgentZipBuffer(zipBuf) {
   const entries = readZipEntries(zipBuf);
-  const allowedSet = new Set([...ALLOWED_BUNDLE_FILES, ...OPTIONAL_BUNDLE_FILES]);
+  const allowedRuntime = new Set([...ALLOWED_CLI_RUNTIME_FILES, ...OPTIONAL_CLI_RUNTIME_FILES]);
+  const isCleanReleaseLayout = entries.some(e => e.name === `${ZIP_ROOT_FOLDER}/FastPrint-Print-Agent-Setup.exe`);
+
   for (const item of entries) {
     if (!item.name.startsWith(`${ZIP_ROOT_FOLDER}/`)) {
       throw new Error(`Unexpected ZIP root path: ${item.name}`);
     }
     const rel = item.name.slice(ZIP_ROOT_FOLDER.length + 1);
-    if (!allowedSet.has(rel)) {
-      throw new Error(`Disallowed file inside bundle: ${rel}`);
+    if (isCleanReleaseLayout) {
+      const okTop = rel === "FastPrint-Print-Agent-Setup.exe" || rel === "README.txt";
+      const okCli = rel.startsWith(`${CLI_SUBFOLDER}/`) && allowedRuntime.has(rel.slice(CLI_SUBFOLDER.length + 1));
+      if (!okTop && !okCli) {
+        throw new Error(`Disallowed or misplaced file inside clean release bundle: ${rel}`);
+      }
+    } else if (!allowedRuntime.has(rel)) {
+      throw new Error(`Disallowed file inside runtime payload bundle: ${rel}`);
     }
     assertSafeBundleFile(rel, item.content);
   }
-  for (const reqFile of ALLOWED_BUNDLE_FILES) {
-    if (!entries.some(e => e.name === `${ZIP_ROOT_FOLDER}/${reqFile}`)) {
-      throw new Error(`Missing required file in bundle: ${reqFile}`);
+
+  for (const reqFile of ALLOWED_CLI_RUNTIME_FILES) {
+    const expectedPath = isCleanReleaseLayout && reqFile !== "README.txt"
+      ? `${ZIP_ROOT_FOLDER}/${CLI_SUBFOLDER}/${reqFile}`
+      : `${ZIP_ROOT_FOLDER}/${reqFile}`;
+    if (!entries.some(e => e.name === expectedPath)) {
+      throw new Error(`Missing required file in bundle: ${expectedPath}`);
     }
   }
   return entries.map(e => ({ name: e.name, bytes: e.content.length }));
@@ -239,48 +249,48 @@ function buildAgentBundle({
   setupExePath = DEFAULT_SETUP_EXE_PATH,
   includeSetupExe = true
 } = {}) {
+  const hasSetupExe = Boolean(includeSetupExe && setupExePath && fs.existsSync(setupExePath));
   const entries = [];
 
-  for (const rel of ALLOWED_BUNDLE_FILES) {
+  if (hasSetupExe) {
+    const exeRaw = fs.readFileSync(setupExePath);
+    assertSafeBundleFile("FastPrint-Print-Agent-Setup.exe", exeRaw);
+    entries.push({
+      name: `${ZIP_ROOT_FOLDER}/FastPrint-Print-Agent-Setup.exe`,
+      data: exeRaw,
+      mtime: fs.statSync(setupExePath).mtime
+    });
+
+    const readmeTxtPath = path.join(srcDir, "README.txt");
+    if (!fs.existsSync(readmeTxtPath)) {
+      throw new Error(`Missing required file: ${readmeTxtPath}`);
+    }
+    const txtRaw = fs.readFileSync(readmeTxtPath);
+    assertSafeBundleFile("README.txt", txtRaw);
+    entries.push({
+      name: `${ZIP_ROOT_FOLDER}/README.txt`,
+      data: txtRaw,
+      mtime: fs.statSync(readmeTxtPath).mtime
+    });
+  }
+
+  const allCliFiles = [...ALLOWED_CLI_RUNTIME_FILES, ...OPTIONAL_CLI_RUNTIME_FILES];
+  for (const rel of allCliFiles) {
     const abs = path.join(srcDir, rel);
     if (!fs.existsSync(abs)) {
+      if (OPTIONAL_CLI_RUNTIME_FILES.includes(rel)) continue;
       throw new Error(`Missing required agent file for bundle: ${abs}`);
     }
     const raw = fs.readFileSync(abs);
     assertSafeBundleFile(rel, raw);
-    const st = fs.statSync(abs);
+    const entryName = hasSetupExe
+      ? `${ZIP_ROOT_FOLDER}/${CLI_SUBFOLDER}/${rel}`
+      : `${ZIP_ROOT_FOLDER}/${rel}`;
     entries.push({
-      name: `${ZIP_ROOT_FOLDER}/${rel}`,
+      name: entryName,
       data: raw,
-      mtime: st.mtime
+      mtime: fs.statSync(abs).mtime
     });
-  }
-
-  for (const optFile of OPTIONAL_BUNDLE_FILES) {
-    if (optFile === "FastPrint-Print-Agent-Setup.exe") {
-      if (includeSetupExe && setupExePath && fs.existsSync(setupExePath)) {
-        const raw = fs.readFileSync(setupExePath);
-        assertSafeBundleFile(optFile, raw);
-        const st = fs.statSync(setupExePath);
-        entries.push({
-          name: `${ZIP_ROOT_FOLDER}/${optFile}`,
-          data: raw,
-          mtime: st.mtime
-        });
-      }
-      continue;
-    }
-    const abs = path.join(srcDir, optFile);
-    if (fs.existsSync(abs)) {
-      const raw = fs.readFileSync(abs);
-      assertSafeBundleFile(optFile, raw);
-      const st = fs.statSync(abs);
-      entries.push({
-        name: `${ZIP_ROOT_FOLDER}/${optFile}`,
-        data: raw,
-        mtime: st.mtime
-      });
-    }
   }
 
   const zipBuf = buildZipBuffer(entries);
@@ -306,12 +316,14 @@ if (require.main === module) {
 }
 
 module.exports = {
-  ALLOWED_BUNDLE_FILES,
-  OPTIONAL_BUNDLE_FILES,
+  ALLOWED_BUNDLE_FILES: ALLOWED_CLI_RUNTIME_FILES,
+  ALLOWED_CLI_RUNTIME_FILES,
+  OPTIONAL_BUNDLE_FILES: OPTIONAL_CLI_RUNTIME_FILES,
   BANNED_CONTENT_PATTERNS,
   OUT_ZIP_PATH,
   DEFAULT_SETUP_EXE_PATH,
   ZIP_ROOT_FOLDER,
+  CLI_SUBFOLDER,
   buildZipBuffer,
   readZipEntries,
   verifyAgentZipBuffer,

@@ -2,22 +2,23 @@
 
 Connects your shop's Windows 10 / Windows 11 PC and USB/Network printers to your FastPrint dashboard ([https://fast-print-shop.web.app](https://fast-print-shop.web.app)).
 
-## Quick Start (Recommended: One-Click Installer)
+## Quick Start (Shop Owners)
 
-1. Open [https://fast-print-shop.web.app](https://fast-print-shop.web.app) as Shop Owner -> **Print Settings -> Connect a Windows PC**.
-2. Click **Download Print Agent (.zip)** (`fastprint-print-agent.zip`), extract it, and click **Generate Pairing Code**.
-3. Double-click `FastPrint-Print-Agent-Setup.exe` inside the extracted folder and follow the 5-step wizard:
-   - Installs to `%LOCALAPPDATA%\FastPrint\PrintAgent` (no Administrator password required).
-   - Verifies Windows, Print Spooler, gateway access, and Node.js 22 LTS (no dependency on `winget`).
-   - Pairs this PC with a one-time code (`FP-XXXX-XXXX`) — **no Firebase service-account JSON or Supabase secret keys are stored on shop PCs**.
-   - Lists installed printers (Name, Driver, Port, Connection Type, Status, Default), runs a Test Print, and optionally starts automatically with Windows.
+1. Open [https://fast-print-shop.web.app](https://fast-print-shop.web.app) -> **Print Settings -> Connect a Windows PC**.
+2. Download and double-click **`FastPrint-Print-Agent-Setup.exe`** (from the extracted `fastprint-print-agent.zip` or direct setup executable).
+3. Follow the on-screen Setup Wizard:
+   - Installs cleanly into `%LOCALAPPDATA%\FastPrint\PrintAgent` with technical internals stored under `app\` (no Administrator password or CMD required).
+   - Creates the Windows Start Menu shortcut **`FastPrint Print Agent`**.
+   - Preserves existing shop pairing credentials cleanly across upgrades and reinstalls.
+4. Enter your 1-time Pairing Code, run **Test Print**, and open the **Control Center** (`Start`, `Stop`, `Restart`, `Start with Windows`, `Diagnostics`, `Test Print`).
 
-## Guides Included
+## Guides
 
-- [INSTALLATION.md](./INSTALLATION.md) — Step-by-step Setup Wizard & ZIP package instructions
-- [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) — Fixes for SmartScreen, Print Spooler, Pairing Codes, Firewall & Node.js setup
-- [VERSION.json](./VERSION.json) — Agent version and minimum runtime metadata
+- [INSTALLATION.md](./INSTALLATION.md) — Graphical Setup Wizard & technical ZIP/CLI guide
+- [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) — Recovery instructions for installation, network, pairing, Node.js, and printer issues
+- [VERSION.json](./VERSION.json) — Version & minimum system metadata
 
-## Advanced: Multi-Shop Direct Admin Mode
+## Security Note
 
-If you intentionally run multiple owner shops from a trusted local server using Direct Admin Mode (`start-agent.bat /admin`), copy `.env.example` to `.env` locally and run `node setup-agent.js --validate-all`. Never distribute `.env` or `secrets/service-account.json` to external shop PCs.
+- Shop PCs store only shop-scoped, revocable device credentials inside `%LOCALAPPDATA%\FastPrint\PrintAgent\app\`.
+- No Firebase Admin service-account JSON or Supabase `service_role` keys are ever bundled, exposed in UI/logs, or required on shop computers.

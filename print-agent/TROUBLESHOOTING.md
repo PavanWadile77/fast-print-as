@@ -1,32 +1,28 @@
 # FastPrint Print Agent – Troubleshooting Guide
 
 ## 1. Windows SmartScreen Prompt ("Windows protected your PC")
-- Click **More info**, verify the filename (`FastPrint-Print-Agent-Setup.exe`), and click **Run anyway**.
-- Never disable Windows Security / Windows Defender or run unverified third-party executables.
+- Click **More info**, confirm the filename (`FastPrint-Print-Agent-Setup.exe`), and click **Run anyway**.
+- Do **not** disable Windows Security / Windows Defender.
 
-## 2. Node.js or Dependency Installation Fails
-- **Offline / Proxy network:** Ensure the PC can reach `https://nodejs.org` and `https://registry.npmjs.org` (`https://loxtnccfwlwmfjujrhiq.supabase.co`).
-- **Pre-installed older Node.js:** Node.js 18+ is required (`v22 LTS` recommended). The installer configures an isolated user runtime in `%LOCALAPPDATA%\FastPrint\nodejs` automatically if your global Node.js is older.
-- **Interrupted `npm install`:** Click **Retry Setup** in the wizard, or run `install-agent.bat /cli` — it automatically repairs incomplete `node_modules` folders.
+## 2. Installation or Node.js Runtime Setup Errors
+- **Internet / Firewall blocked:** Setup requires temporary internet access to download verified Node.js v22 LTS (`https://nodejs.org`) and npm printing modules if Node 18+ is not already installed.
+- **No Administrator privileges:** Setup installs to `%LOCALAPPDATA%\FastPrint\PrintAgent` and `%LOCALAPPDATA%\FastPrint\nodejs` by default, which works on standard user accounts.
+- **Retry / Existing Node.js:** Click **Retry Setup**, or click **Locate Existing node.exe...** to point to an existing Node.js 18+ executable on your PC.
 
-## 3. Pairing Code Rejected or Expired
-- Pairing codes expire after **10 minutes** and work only **once**.
-- Open **Owner Dashboard -> Print Settings -> Generate Pairing Code**, wait for a fresh code, copy it cleanly without spaces, and try again.
-- Ensure the PC's system date/time is accurate (off-clock PCs can fail TLS HTTPS requests).
+## 3. Pairing Code Errors
+- **Expired code:** 1-time pairing codes expire after **10 minutes**. Generate a fresh code in **Owner Dashboard -> Print Settings** and click **Connect & Pair PC**.
+- **Invalid or used code:** Verify no extra characters were added; each code works once.
+- **Network / Time error:** Verify internet access and confirm Windows Date & Time are synced accurately.
 
-## 4. Printer Shows Offline / Does Not Print
-- **Print Spooler Stopped:** Press `Win + R`, type `services.msc`, find **Print Spooler**, right-click -> **Start** (Startup type: **Automatic**), then click **Refresh Printers**.
-- **Work Offline / Paused:** Open Windows **Settings -> Bluetooth & devices -> Printers & scanners**, click your printer -> **Open print queue** -> uncheck **Use Printer Offline** and **Pause Printing**.
-- **USB / Network Cable:** Unplug and reconnect USB, or confirm the shop PC and Wi-Fi/Ethernet printer are on the same network.
-- **Interactive Virtual Printers (`Microsoft Print to PDF`, `OneNote`):** Use FastPrint's built-in **Save as PDF** output in Owner Dashboard instead of `Microsoft Print to PDF`, which pops up a Windows Save dialog and cannot run unattended.
+## 4. Printer Offline / Print Failures
+- **Print Spooler stopped:** Press `Win + R`, run `services.msc`, start **Print Spooler** (set Startup type to **Automatic**), then click **Refresh** in Control Center.
+- **Use Printer Offline / Paused:** In Windows Settings -> **Printers & scanners**, open the print queue and uncheck **Use Printer Offline** and **Pause Printing**.
+- **Interactive Virtual Printers (`Microsoft Print to PDF`, `OneNote`):** Select FastPrint's built-in **Save as PDF** mode in your Owner Dashboard instead, which runs automatically without opening Windows Save dialogs.
 
-## 5. Agent Shows Offline in Owner Dashboard
-- Open **FastPrint Print Agent** from the Desktop or System Tray and confirm the badge shows **Agent Online**.
-- Click **Diagnostics** inside the Control Center to test Windows Print Spooler, Gateway HTTPS connectivity (`/health`), and saved device pairing.
-- If the device was **Revoked** in Owner Dashboard, click **Re-Pair PC** and generate a new pairing code.
-- Ensure Windows Firewall or shop antivirus is not blocking outbound HTTPS (`443`) to `*.supabase.co`.
+## 5. Agent Offline in Control Center / Dashboard
+- Open **FastPrint Print Agent** from the Windows **Start Menu**.
+- Click **Diagnostics** to verify Print Spooler, FastPrint Cloud connectivity, Node runtime, and pairing status (zero secrets are shown or copied).
+- Click **Restart** to refresh background polling cleanly, or **Change Shop** if the computer was previously revoked from the dashboard.
 
-## 6. Legacy Direct Admin Mode (Advanced Only)
-Only for multi-shop owner servers explicitly using Firebase Admin service-account credentials (`start-agent.bat /admin`):
-- Run `node setup-agent.js --validate-all` inside `print-agent\` to inspect local `.env`, `secrets\service-account.json`, and `SUPABASE_SERVICE_ROLE_KEY`.
-- Never place service-account JSON or `.env` secrets onto customer/staff shop PCs.
+## 6. Technical / CLI Alternative
+- Only for advanced administrators: `advanced-cli\` inside `fastprint-print-agent.zip` contains CLI scripts (`install-agent.bat /cli`, `start-agent.bat`). Shop owners do not need to open those files.

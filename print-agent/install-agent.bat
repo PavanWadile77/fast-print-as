@@ -13,6 +13,12 @@ if exist "FastPrint-Print-Agent-Setup.exe" (
   popd
   exit /b 0
 )
+if exist "..\FastPrint-Print-Agent-Setup.exe" (
+  echo [FastPrint] Launching FastPrint Setup Wizard...
+  start "" "%~dp0..\FastPrint-Print-Agent-Setup.exe"
+  popd
+  exit /b 0
+)
 
 :run_cli_setup
 echo =====================================================
