@@ -1,5 +1,20 @@
 apply plugin: 'com.android.application'
 
+def keystorePropertiesFile = rootProject.file('keystore.properties')
+def keystoreProperties = new Properties()
+if (keystorePropertiesFile.exists()) {
+    keystorePropertiesFile.withInputStream { stream ->
+        keystoreProperties.load(stream)
+    }
+}
+
+def releaseStoreFilePath = System.getenv('FASTPRINT_KEYSTORE_PATH') ?: keystoreProperties.getProperty('storeFile')
+def releaseStorePassword = System.getenv('FASTPRINT_KEYSTORE_PASSWORD') ?: keystoreProperties.getProperty('storePassword')
+def releaseKeyAlias = System.getenv('FASTPRINT_KEY_ALIAS') ?: keystoreProperties.getProperty('keyAlias')
+def releaseKeyPassword = System.getenv('FASTPRINT_KEY_PASSWORD') ?: keystoreProperties.getProperty('keyPassword')
+def resolvedStoreFile = releaseStoreFilePath ? rootProject.file(releaseStoreFilePath) : null
+def hasReleaseSigning = resolvedStoreFile != null && releaseStorePassword && releaseKeyAlias && releaseKeyPassword && resolvedStoreFile.exists()
+
 android {
     namespace "com.company.FastPrint"
     compileSdk rootProject.ext.compileSdkVersion
@@ -7,8 +22,8 @@ android {
         applicationId "com.company.FastPrint"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 2
-        versionName "2.0.0"
+        versionCode 3
+        versionName "2.2.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,11 +31,39 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        if (hasReleaseSigning) {
+            release {
+                storeFile resolvedStoreFile
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+                enableV1Signing true
+                enableV2Signing true
+            }
+        }
+    }
     buildTypes {
         release {
+            debuggable false
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
         }
+    }
+}
+
+gradle.taskGraph.whenReady { taskGraph ->
+    def buildingRelease = taskGraph.allTasks.any { t ->
+        def n = t.name.toLowerCase(Locale.ROOT)
+        n.contains('release') && (n.contains('assemble') || n.contains('bundle') || n.contains('package'))
+    }
+    if (buildingRelease && !hasReleaseSigning) {
+        throw new GradleException(
+            'Release signing config missing. Create gitignored android/keystore.properties (or set FASTPRINT_KEYSTORE_* env vars) pointing to your release keystore before building a release APK.'
+        )
     }
 }
 

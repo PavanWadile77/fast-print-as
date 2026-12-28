@@ -1774,7 +1774,32 @@ async function main() {
     assert.strictEqual(capCfg.appId, "com.company.FastPrint");
     assert.strictEqual(capCfg.server?.androidScheme, "https");
     assert.strictEqual(capCfg.android?.allowMixedContent, false);
+    assert.strictEqual(capCfg.android?.adjustMarginsForEdgeToEdge, "auto");
     assert(androidManifest.includes('android:usesCleartextTraffic="false"'), "AndroidManifest must enforce HTTPS-only traffic");
+
+    const appGradle = fs.readFileSync(path.join(repoRoot, "android", "app", "build.gradle"), "utf8");
+    const mainActivity = fs.readFileSync(path.join(repoRoot, "android", "app", "src", "main", "java", "com", "company", "FastPrint", "MainActivity.java"), "utf8");
+    const indexHtml = fs.readFileSync(path.join(repoRoot, "public", "index.html"), "utf8");
+    const mobileBridge = fs.readFileSync(path.join(repoRoot, "public", "mobile-bridge.js"), "utf8");
+    const uploadScript = fs.readFileSync(path.join(repoRoot, "scripts", "upload-android-apk.js"), "utf8");
+    const gitignore = fs.readFileSync(path.join(repoRoot, ".gitignore"), "utf8");
+
+    assert(appGradle.includes('applicationId "com.company.FastPrint"'), "Android Gradle must target com.company.FastPrint");
+    assert(appGradle.includes('versionCode 3') && appGradle.includes('versionName "2.2.0"'), "Android release version must be 2.2.0 (code 3)");
+    assert(appGradle.includes('signingConfigs') && appGradle.includes('keystore.properties'), "Android Gradle must support gitignored release signing");
+    assert(!/storePassword\s+['"][^'"]+['"]/.test(appGradle), "Never hardcode keystore password in build.gradle");
+    assert(gitignore.includes("android/keystore.properties") && gitignore.includes("*.jks") && gitignore.includes("secrets/"), "Gitignore must exclude signing keys and properties");
+    assert(mainActivity.includes("BridgeWebViewClient") && mainActivity.includes("isForMainFrame") && mainActivity.includes("FastPrintNative"), "MainActivity must provide offline main-frame error recovery and native download bridge");
+    assert(
+      indexHtml.includes('id="downloadAndroidBtn"') &&
+      indexHtml.includes('href="https://loxtnccfwlwmfjujrhiq.supabase.co/storage/v1/object/public/app-downloads/FastPrint.apk?download=FastPrint.apk"') &&
+      indexHtml.includes('download="FastPrint.apk"') &&
+      !indexHtml.includes("/downloads/fastprint-android.apk") &&
+      !/Debug Build/i.test(indexHtml),
+      "Download Android App button must point to Supabase public app-downloads APK URL without debug labels"
+    );
+    assert(mobileBridge.includes("downloadAndroidBtn") && mobileBridge.includes("File might be harmful"), "mobile-bridge.js must show Android install guidance when Download Android App is clicked");
+    assert(uploadScript.includes("SUPABASE_SERVICE_ROLE_KEY") && !/eyJ[A-Za-z0-9_-]{20,}/.test(uploadScript), "upload-android-apk.js must use env var without embedded secrets");
   }
   console.log("PASS 16. Production repair regression checks (Firestore, Razorpay, Agent & Android Capacitor) verified");
 
@@ -3104,6 +3129,12 @@ async function main() {
     // Firestore Rules enforce non-whitespace customer_name and optional valid Indian mobile
     assert(rulesNow.includes("data.customer_name.matches('(?s).*\\\\S.*')"), "firestore.rules must reject whitespace-only customer_name");
     assert(rulesNow.includes("data.phone == null") && rulesNow.includes("[6-9][0-9]{9}"), "firestore.rules must allow optional phone while validating provided Indian 10-digit numbers");
+
+    // Colored header button system & mobile responsive architecture/printer/nav rules
+    assert(htmlNow.includes("--hdr-blue: #2563EB") && htmlNow.includes("--hdr-teal: #0F766E") && htmlNow.includes("--hdr-purple: #7C3AED") && htmlNow.includes("--hdr-red: #DC2626"));
+    assert(htmlNow.includes('id="downloadAndroidBtn"') && htmlNow.includes("hdr-blue") && htmlNow.includes("arch-mobile-flow") && htmlNow.includes("printer-order-select"));
+    assert(appNow.includes("hdrDemoBtn") && appNow.includes("hdr-teal") && appNow.includes("hdrLoginBtn") && appNow.includes("hdr-purple"));
+    assert(appNow.includes("hdrDashBtn") && appNow.includes("hdrLogoutBtn") && appNow.includes("hdr-red"));
   }
   console.log("PASS 20. Colorful dashboard, required name, optional mobile, UTF-8 encoding & rules contracts verified");
 

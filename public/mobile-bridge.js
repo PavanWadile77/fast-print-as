@@ -155,6 +155,19 @@
     }, true);
   }
 
+  function initAndroidDownloadGuidance() {
+    const btn = document.getElementById("downloadAndroidBtn");
+    if (!btn) return;
+    btn.addEventListener("click", () => {
+      const toastEl = document.getElementById("toast");
+      if (!toastEl) return;
+      toastEl.textContent =
+        "Downloading FastPrint.apk — if Android shows 'File might be harmful', tap Download anyway, then Open -> Install.";
+      toastEl.classList.add("show");
+      setTimeout(() => toastEl.classList.remove("show"), 5500);
+    });
+  }
+
   function initCapacitorAppListeners() {
     if (plugins.App && typeof plugins.App.addListener === "function") {
       plugins.App.addListener("backButton", handleAndroidBack);
@@ -177,6 +190,7 @@
     initConnectivityListeners();
     initCapacitorAppListeners();
     initNativeDownloadBridge();
+    initAndroidDownloadGuidance();
     ensureLoadingRetryButton();
   });
 })();

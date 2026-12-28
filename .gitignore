@@ -31,6 +31,8 @@ google-credentials*.json
 *.p12
 *.jks
 *.keystore
+keystore.properties
+android/keystore.properties
 
 # Firebase local artifacts & logs
 .firebase/
