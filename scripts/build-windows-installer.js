@@ -10,7 +10,7 @@ const bundleMod = require("./build-agent-bundle.js");
 const ROOT_DIR = path.resolve(__dirname, "..");
 const INSTALLER_SRC = path.join(ROOT_DIR, "installer", "FastPrintAgentApp.cs");
 const INSTALLER_MANIFEST = path.join(ROOT_DIR, "installer", "app.manifest");
-const DEFAULT_OUT_EXE = path.join(ROOT_DIR, "public", "downloads", "FastPrint-Print-Agent-Setup.exe");
+const DEFAULT_OUT_EXE = path.join(ROOT_DIR, "release-files", "FastPrint-Print-Agent-Setup.exe");
 
 function findDotNetCsc() {
   const candidates = [

@@ -2529,18 +2529,17 @@ async function run() {
     const gatewayMod = await import(pathToFileURL(path.resolve(__dirname, "..", "supabase", "functions", "agent-gateway", "logic.mjs")).href);
     const bundleMod = require("../scripts/build-agent-bundle.js");
 
-    // 19a. Verify Hosting emulator serves downloadable secretless Print Agent ZIP and Windows Installer EXE
+    // 19a. Verify Hosting emulator serves downloadable secretless Print Agent ZIP (and Setup.exe inside it) with zero raw .exe/.apk in public/
     const zipResp = await fetch(`${HOSTING_URL}/downloads/fastprint-print-agent.zip`);
     assert.strictEqual(zipResp.status, 200, "Hosting must serve /downloads/fastprint-print-agent.zip cleanly");
     const zipBuf = Buffer.from(await zipResp.arrayBuffer());
     const verifiedZipEntries = bundleMod.verifyAgentZipBuffer(zipBuf);
-    assert(verifiedZipEntries.length >= 12);
-
-    const exeResp = await fetch(`${HOSTING_URL}/downloads/FastPrint-Print-Agent-Setup.exe`);
-    assert.strictEqual(exeResp.status, 200, "Hosting must serve /downloads/FastPrint-Print-Agent-Setup.exe cleanly");
-    const exeBuf = Buffer.from(await exeResp.arrayBuffer());
-    assert.strictEqual(exeBuf.subarray(0, 2).toString("ascii"), "MZ", "Downloaded Setup.exe must be a valid Windows PE binary");
-    assert(exeBuf.length > 50000);
+    assert(verifiedZipEntries.length >= 13);
+    assert(verifiedZipEntries.some(e => e.name === "fastprint-print-agent/FastPrint-Print-Agent-Setup.exe"));
+    const homeResp = await fetch(`${HOSTING_URL}/`);
+    assert.strictEqual(homeResp.status, 200);
+    const homeHtml = await homeResp.text();
+    assert(homeHtml.includes('id="downloadAgentBtn"') && homeHtml.includes('/downloads/fastprint-print-agent.zip'));
 
     // 19b. Create two independent registered shop owners in Auth + Firestore Emulators
     const saasTmp = fs.mkdtempSync(path.join(os.tmpdir(), "fp-saas-emu-"));

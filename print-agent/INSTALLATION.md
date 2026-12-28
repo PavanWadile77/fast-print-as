@@ -9,9 +9,9 @@ No Administrator password is required for normal shop installations.
 
 1. Sign in to [https://fast-print-shop.web.app](https://fast-print-shop.web.app) as your Shop Owner account.
 2. Open **Print Settings -> Connect a Windows PC**.
-3. Click **Download Windows Installer (.exe)** (`FastPrint-Print-Agent-Setup.exe`) and also click **Generate Pairing Code**.
-4. Double-click `FastPrint-Print-Agent-Setup.exe` from your Downloads folder.
-   - If Windows SmartScreen asks for confirmation on an unrecognized new download, click **More info -> Run anyway**. Do **not** disable Windows Defender.
+3. Click **Download Print Agent (.zip)** (`fastprint-print-agent.zip`) and also click **Generate Pairing Code**.
+4. Right-click `fastprint-print-agent.zip` -> **Extract All...**, then double-click `FastPrint-Print-Agent-Setup.exe` inside the extracted folder.
+   - If Windows SmartScreen asks for confirmation on an unrecognized download, click **More info -> Run anyway**. Do **not** disable Windows Defender.
 5. Follow the 5 quick setup screens:
    - **Step 1 (Welcome):** Keep the default folder `%LOCALAPPDATA%\FastPrint\PrintAgent` (or browse anywhere — spaces and non-English folder names are supported).
    - **Step 2 (System Check):** Automatically checks Windows compatibility, Print Spooler, internet gateway reachability, and existing Node.js.

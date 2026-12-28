@@ -3215,7 +3215,16 @@ async function main() {
       assert(!autostartPs1.includes("-Encoding ASCII"), "install-autostart.ps1 must never write ASCII .vbs paths that corrupt Unicode folders");
       assert(autostartPs1.includes("FastPrint Print Agent.lnk") && autostartPs1.includes("-LiteralPath"), "install-autostart.ps1 must use standard-user Startup shortcut cleanly");
       assert(pairPs1.includes("-LiteralPath") && pairPs1.includes("resolve-node.ps1"));
-      assert(htmlNow.includes('id="downloadAgentBtn"') && htmlNow.includes('FastPrint-Print-Agent-Setup.exe') && htmlNow.includes('id="downloadAgentZipBtn"'));
+      assert(htmlNow.includes('id="downloadAgentBtn"') && htmlNow.includes('fastprint-print-agent.zip') && htmlNow.includes('FastPrint-Print-Agent-Setup.exe'));
+      const publicFiles = [];
+      (function walkPub(dir) {
+        for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+          const fp = path.join(dir, ent.name);
+          if (ent.isDirectory()) walkPub(fp);
+          else publicFiles.push(path.relative(path.join(repoRoot, "public"), fp).replace(/\\/g, "/"));
+        }
+      })(path.join(repoRoot, "public"));
+      assert(!publicFiles.some(f => /\.(exe|apk|msi|bat|ps1)$/i.test(f)), `Firebase public/ must not contain raw executables/APKs: ${publicFiles.join(", ")}`);
       assert(fs.existsSync(path.join(repoRoot, "print-agent", "INSTALLATION.md")) && fs.existsSync(path.join(repoRoot, "print-agent", "TROUBLESHOOTING.md")) && fs.existsSync(path.join(repoRoot, "print-agent", "VERSION.json")));
 
       // 21g. Compile/verify FastPrint-Print-Agent-Setup.exe + extraction into Space+Unicode path + upgrade credential preservation (Windows)

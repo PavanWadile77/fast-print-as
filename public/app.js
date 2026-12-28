@@ -1241,7 +1241,7 @@ function getAgentConnectionState(shop) {
         ? "Print Agent is offline. Open FastPrint Print Agent on your shop computer to generate PDFs automatically."
         : hasPriorHeartbeatOrDevice
           ? "Print Agent is offline (no recent heartbeat). Open FastPrint Print Agent on your shop computer."
-          : "No Print Agent connected yet. Download the Windows Installer (.exe) in Print Settings, or select Save as PDF."
+          : "No Print Agent connected yet. Download the Print Agent ZIP in Print Settings, or select Save as PDF."
     };
   }
   if (isPdfMode) {

@@ -5,8 +5,8 @@ Connects your shop's Windows 10 / Windows 11 PC and USB/Network printers to your
 ## Quick Start (Recommended: One-Click Installer)
 
 1. Open [https://fast-print-shop.web.app](https://fast-print-shop.web.app) as Shop Owner -> **Print Settings -> Connect a Windows PC**.
-2. Click **Download Windows Installer (.exe)** (`FastPrint-Print-Agent-Setup.exe`) and click **Generate Pairing Code**.
-3. Double-click `FastPrint-Print-Agent-Setup.exe` and follow the 5-step wizard:
+2. Click **Download Print Agent (.zip)** (`fastprint-print-agent.zip`), extract it, and click **Generate Pairing Code**.
+3. Double-click `FastPrint-Print-Agent-Setup.exe` inside the extracted folder and follow the 5-step wizard:
    - Installs to `%LOCALAPPDATA%\FastPrint\PrintAgent` (no Administrator password required).
    - Verifies Windows, Print Spooler, gateway access, and Node.js 22 LTS (no dependency on `winget`).
    - Pairs this PC with a one-time code (`FP-XXXX-XXXX`) — **no Firebase service-account JSON or Supabase secret keys are stored on shop PCs**.

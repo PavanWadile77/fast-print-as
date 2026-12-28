@@ -8,7 +8,7 @@ const zlib = require("zlib");
 const ROOT_DIR = path.resolve(__dirname, "..");
 const AGENT_SRC_DIR = path.join(ROOT_DIR, "print-agent");
 const OUT_ZIP_PATH = path.join(ROOT_DIR, "public", "downloads", "fastprint-print-agent.zip");
-const DEFAULT_SETUP_EXE_PATH = path.join(ROOT_DIR, "public", "downloads", "FastPrint-Print-Agent-Setup.exe");
+const DEFAULT_SETUP_EXE_PATH = path.join(ROOT_DIR, "release-files", "FastPrint-Print-Agent-Setup.exe");
 const ZIP_ROOT_FOLDER = "fastprint-print-agent";
 
 const ALLOWED_BUNDLE_FILES = [
