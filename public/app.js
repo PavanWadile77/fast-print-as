@@ -582,8 +582,14 @@ function updateHeader() {
       return;
     }
     hr.innerHTML = `
-      <button class="btn ghost sm" id="hdrDemoBtn" type="button">Demo Sandbox</button>
-      <button class="btn ghost sm" id="hdrLoginBtn" type="button">Owner Login</button>
+      <button class="btn hdr-btn hdr-teal" id="hdrDemoBtn" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+        <span>Demo Sandbox</span>
+      </button>
+      <button class="btn hdr-btn hdr-purple" id="hdrLoginBtn" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        <span>Owner Login</span>
+      </button>
     `;
     $("hdrDemoBtn").addEventListener("click", () => openDemoMode("customer"));
     $("hdrLoginBtn").addEventListener("click", () => {
@@ -593,9 +599,15 @@ function updateHeader() {
     return;
   }
   hr.innerHTML = `
-    <button class="btn ghost sm" id="hdrDashBtn" type="button">Owner Dashboard</button>
-    ${isPlatformAdmin ? `<button class="btn ghost sm" id="hdrAdminBtn" type="button">Platform Admin</button>` : ""}
-    <button class="btn ghost sm" id="hdrLogoutBtn" type="button">Log out</button>
+    <button class="btn hdr-btn hdr-teal" id="hdrDashBtn" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+      <span>Owner Dashboard</span>
+    </button>
+    ${isPlatformAdmin ? `<button class="btn hdr-btn hdr-purple" id="hdrAdminBtn" type="button">Platform Admin</button>` : ""}
+    <button class="btn hdr-btn hdr-red" id="hdrLogoutBtn" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+      <span>Log out</span>
+    </button>
   `;
   $("hdrDashBtn").addEventListener("click", () => showOwner());
   if ($("hdrAdminBtn")) $("hdrAdminBtn").addEventListener("click", () => openAdminView());
@@ -2539,7 +2551,7 @@ function renderDestinationPrintActions(o) {
   const pdfDisabled = pdfBaseDisabled || pdfDone || pdfQueued || pdfPending;
   const physicalDisabled = physicalBaseDisabled || physicalDone || physicalQueued || physicalPending || !physicalChoices.length || !selectedPrinter;
   const printerControl = physicalChoices.length
-    ? '<label class="muted small">Printer <select class="input" style="min-width:180px" data-action="choose-print-printer" data-id="' + esc(o.id) + '"' + (physicalQueued || physicalDone || busy ? " disabled" : "") + '>' +
+    ? '<label class="muted small">Printer <select class="input printer-order-select" data-action="choose-print-printer" data-id="' + esc(o.id) + '"' + (physicalQueued || physicalDone || busy ? " disabled" : "") + '>' +
       physicalChoices.map(p => '<option value="' + esc(p.name) + '"' + (p.name === selectedPrinter ? " selected" : "") + '>' + esc(p.name) + '</option>').join("") +
       '</select></label>'
     : '<span class="notice small">No available physical printer is reported by the paired Windows Agent. Print is unavailable.</span>';

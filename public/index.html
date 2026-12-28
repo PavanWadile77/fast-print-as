@@ -30,28 +30,46 @@
     --warn-soft: #FEF3C7;
     --radius: 10px;
     --radius-sm: 8px;
+    --hdr-blue: #2563EB;
+    --hdr-blue-hover: #1D4ED8;
+    --hdr-teal: #0F766E;
+    --hdr-teal-hover: #115E59;
+    --hdr-purple: #7C3AED;
+    --hdr-purple-hover: #6D28D9;
+    --hdr-red: #DC2626;
+    --hdr-red-hover: #B91C1C;
   }
   .num { font-variant-numeric: tabular-nums; }
-  .landing-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(300px, .9fr); gap: 18px; align-items: start; margin-top: 8px; }
-  @media (max-width: 860px) { .landing-grid { grid-template-columns: 1fr; } }
+  .landing-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(min(100%, 300px), .9fr); gap: 18px; align-items: start; margin-top: 8px; }
+  @media (max-width: 920px) { .landing-grid { grid-template-columns: 1fr; } }
   .hero-badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: .74rem; font-weight: 600; background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-border); }
-  .hero-title { font-size: 1.65rem; font-weight: 800; letter-spacing: -0.025em; line-height: 1.2; margin: 10px 0 8px; color: var(--text); }
+  .hero-title { font-size: clamp(1.32rem, 3.2vw, 1.7rem); font-weight: 800; letter-spacing: -0.025em; line-height: 1.22; margin: 10px 0 8px; color: var(--text); }
   .showcase-section { margin-top: 20px; border-top: 1px solid var(--border); padding-top: 18px; }
-  .showcase-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin-top: 12px; }
-  .showcase-item { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 14px; background: var(--surface); }
+  .showcase-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 12px; margin-top: 12px; }
+  .hero-highlights { grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); margin-top: 8px; }
+  .showcase-item { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 14px; background: var(--surface); min-width: 0; }
   .showcase-item h3 { margin: 0 0 4px; font-size: .9rem; color: var(--text); }
   .showcase-item p { margin: 0; font-size: .82rem; color: var(--muted); }
-  .arch-box { border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; background: var(--surface-subtle); margin-top: 12px; overflow-x: auto; }
+  .arch-box { border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; background: var(--surface-subtle); margin-top: 12px; overflow: hidden; }
+  .arch-svg { display: block; width: 100%; height: auto; aspect-ratio: 820 / 130; }
+  .arch-mobile-flow { display: none; flex-direction: column; gap: 8px; }
+  .arch-m-node { background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; text-align: center; }
+  .arch-m-node.arch-m-primary { border-color: #2563EB; }
+  .arch-m-node.arch-m-agent { background: #EFF6FF; border-color: #BFDBFE; }
+  .arch-m-title { font-size: .84rem; font-weight: 700; color: var(--text); }
+  .arch-m-sub { font-size: .76rem; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
+  .arch-m-arrow { text-align: center; font-size: .88rem; font-weight: 800; color: var(--accent); line-height: 1; }
+  .arch-m-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .filter-pills { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
   .filter-pill { border: 1px solid var(--border); background: #fff; color: var(--muted); padding: 5px 11px; border-radius: 999px; font-size: .78rem; font-weight: 600; cursor: pointer; }
   .filter-pill.active { background: var(--accent); color: #fff; border-color: var(--accent); }
-  .bi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 12px; }
-  .bi-box { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px; background: var(--surface); }
+  .bi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; margin-top: 12px; }
+  .bi-box { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px; background: var(--surface); min-width: 0; }
   .bar-track { height: 7px; background: #E5E7EB; border-radius: 999px; overflow: hidden; margin-top: 4px; }
   .bar-fill { height: 100%; background: var(--accent); border-radius: 999px; }
   .demo-banner { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--warn-soft); border: 1px solid #FDE68A; color: var(--warn); padding: 9px 14px; border-radius: var(--radius-sm); font-size: .82rem; font-weight: 600; margin-bottom: 14px; }
   * { box-sizing: border-box; }
-  html, body { max-width: 100%; overflow-x: hidden; }
+  html, body { max-width: 100%; overflow-x: clip; }
   body {
     margin: 0;
     font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -62,7 +80,7 @@
   }
   input, select, button {
     font-family: inherit;
-    transition: border-color .15s ease, background-color .15s ease, box-shadow .15s ease;
+    transition: border-color .15s ease, background-color .15s ease, box-shadow .15s ease, transform .12s ease;
   }
   :focus-visible {
     outline: 2px solid var(--accent);
@@ -72,7 +90,7 @@
     padding: 0 20px;
     background: var(--surface);
     border-bottom: 1px solid var(--border);
-    box-shadow: 0 1px 3px rgba(15, 23, 42, .04);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, .05);
     position: sticky;
     top: 0;
     z-index: 20;
@@ -94,7 +112,44 @@
     gap: 8px;
     flex-wrap: wrap;
     margin-left: auto;
+    justify-content: flex-end;
   }
+  #headerRight {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .btn.hdr-btn {
+    min-height: 38px;
+    padding: 7px 14px;
+    border-radius: 9px;
+    font-size: .84rem;
+    font-weight: 600;
+    color: #FFFFFF;
+    border-width: 1px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, .14), 0 2px 6px rgba(15, 23, 42, .08);
+    gap: 6px;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+  .btn.hdr-btn svg { width: 15px; height: 15px; flex-shrink: 0; display: block; }
+  .btn.hdr-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 4px 10px rgba(15, 23, 42, .16);
+  }
+  .btn.hdr-btn:active:not(:disabled) {
+    transform: translateY(0) scale(.985);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, .12);
+  }
+  .btn.hdr-btn.hdr-blue { background: var(--hdr-blue); border-color: var(--hdr-blue); color: #FFFFFF; }
+  .btn.hdr-btn.hdr-blue:hover:not(:disabled) { background: var(--hdr-blue-hover); border-color: var(--hdr-blue-hover); }
+  .btn.hdr-btn.hdr-teal { background: var(--hdr-teal); border-color: var(--hdr-teal); color: #FFFFFF; }
+  .btn.hdr-btn.hdr-teal:hover:not(:disabled) { background: var(--hdr-teal-hover); border-color: var(--hdr-teal-hover); }
+  .btn.hdr-btn.hdr-purple { background: var(--hdr-purple); border-color: var(--hdr-purple); color: #FFFFFF; }
+  .btn.hdr-btn.hdr-purple:hover:not(:disabled) { background: var(--hdr-purple-hover); border-color: var(--hdr-purple-hover); }
+  .btn.hdr-btn.hdr-red { background: var(--hdr-red); border-color: var(--hdr-red); color: #FFFFFF; }
+  .btn.hdr-btn.hdr-red:hover:not(:disabled) { background: var(--hdr-red-hover); border-color: var(--hdr-red-hover); }
   .brand {
     display: inline-flex;
     align-items: center;
@@ -156,8 +211,8 @@
   .small { font-size: .8rem; }
   .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
   .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin-top: 10px; }
-  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 10px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr)); gap: 12px; margin-top: 10px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; margin-top: 10px; }
   .kpi-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
   .kpi {
     background: #FFFFFF;
@@ -512,7 +567,7 @@
   /* Compact Subscription */
   .sub-summary-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
     gap: 10px;
     margin-top: 12px;
     padding: 12px 14px;
@@ -520,7 +575,7 @@
     border-radius: var(--radius-sm);
     background: var(--surface-subtle);
   }
-  .sub-field-val { font-size: .95rem; font-weight: 600; color: var(--text); margin-top: 2px; }
+  .sub-field-val { font-size: .95rem; font-weight: 600; color: var(--text); margin-top: 2px; overflow-wrap: anywhere; }
   .plan-card {
     border: 1px solid var(--border);
     border-radius: var(--radius);
@@ -530,6 +585,7 @@
     flex-direction: column;
     justify-content: space-between;
     gap: 10px;
+    min-width: 0;
   }
   .plan-card.active-plan {
     border: 2px solid var(--accent);
@@ -537,11 +593,14 @@
   }
   .plan-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
   .plan-price { font-size: 1.32rem; font-weight: 700; color: var(--text); }
-  .table-wrap { overflow-x: auto; margin-top: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+  .table-wrap { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; margin-top: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
   table { width: 100%; border-collapse: collapse; font-size: .84rem; }
   th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
   th { font-size: .72rem; text-transform: uppercase; color: var(--muted); background: var(--surface-subtle); font-weight: 600; }
   tr:last-child td { border-bottom: 0; }
+  .fin-search-input { max-width: 250px; padding: 6px 10px; font-size: .82rem; }
+  .printer-order-select { width: 100%; max-width: 240px; min-width: 0; }
+  .qr-link-col { flex: 1; min-width: min(100%, 220px); }
 
   .tabs { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
   .hidden { display: none !important; }
@@ -552,10 +611,13 @@
     transform: translateX(-50%);
     background: var(--text);
     color: #fff;
-    padding: 9px 16px;
+    padding: 10px 16px;
     border-radius: var(--radius-sm);
     font-size: .86rem;
     font-weight: 600;
+    max-width: min(440px, calc(100vw - 24px));
+    width: max-content;
+    text-align: center;
     opacity: 0;
     transition: opacity .2s;
     pointer-events: none;
@@ -571,11 +633,67 @@
     .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .sub-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
-  @media (max-width: 640px) {
+  @media (max-width: 767px) {
     header { padding: 0 14px; }
-    .header-inner { padding: 8px 0; }
-    main { padding: 12px 10px 30px; }
-    .card { padding: 14px; }
+    .header-inner { padding: 10px 0; gap: 10px; }
+    .header-right-group { margin-left: auto; }
+    .btn.hdr-btn { min-height: 44px; padding: 9px 12px; }
+    main { padding: 14px 12px 32px; }
+    .card { padding: 15px; }
+    .arch-svg { display: none; }
+    .arch-mobile-flow { display: flex; }
+    .owner-nav {
+      overflow-x: visible;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 6px;
+    }
+    .nav-tab {
+      flex: 1 1 calc(50% - 6px);
+      justify-content: center;
+      min-height: 44px;
+      padding: 8px 10px;
+      font-size: .84rem;
+    }
+    .printer-bar {
+      flex-direction: column;
+      align-items: stretch;
+      padding: 14px;
+    }
+    .printer-bar-info { width: 100%; flex: none; }
+    .printer-bar .actions { width: 100%; }
+    .printer-select-inline { width: 100%; min-width: 0; min-height: 44px; }
+    input, select { min-height: 44px; font-size: 16px; }
+    .btn:not(.hdr-btn):not(.filter-pill) { min-height: 44px; }
+    .btn.sm:not(.hdr-btn) { min-height: 40px; padding: 8px 12px; }
+    .filter-pill { min-height: 38px; padding: 7px 12px; }
+    .pay-opt { min-height: 48px; }
+    .upi-panel { justify-content: center; }
+    .upi-meta { min-width: 0; width: 100%; }
+    #qrCard .row { flex-direction: column; align-items: stretch !important; }
+    #qrBox { align-self: center; }
+  }
+  @media (max-width: 640px) {
+    .header-inner { gap: 8px; }
+    .header-right-group:has(#headerRight:not(:empty)) {
+      width: 100%;
+      margin-left: 0;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .header-right-group:has(#headerRight:not(:empty)) > #downloadAndroidBtn {
+      grid-column: 1 / -1;
+      width: 100%;
+    }
+    .header-right-group:has(#headerRight:not(:empty)) > #headerRight {
+      display: contents;
+    }
+    .btn.hdr-btn { width: 100%; justify-content: center; }
+    #auth .tabs .btn { flex: 1; }
+    #auth #openDemoBtn, #auth #jumpShowcaseBtn,
+    #auth #loginBtn, #auth #forgotBtn,
+    #auth #signupBtn, #auth #openDemoFromOverviewBtn { flex: 1 1 100%; width: 100%; }
     .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
     .kpi { padding: 9px 10px; min-height: 70px; }
     .kpi-val { font-size: 1.08rem; }
@@ -583,12 +701,28 @@
     .grid-2 { grid-template-columns: 1fr; }
     .qr svg { width: 192px; height: 192px; }
     .token { font-size: 1.4rem; }
-    .printer-select-inline { width: 100%; }
     .checkout-total-bar { flex-direction: column; align-items: stretch; }
-    #submitBtn { width: 100%; }
+    #submitBtn { width: 100%; min-height: 48px; }
+    .fin-search-input { max-width: 100%; width: 100%; }
+    #demoTabs .btn { flex: 1 1 auto; }
+  }
+  @media (max-width: 480px) {
+    .arch-m-split { grid-template-columns: 1fr; }
+    .btn.hdr-btn { font-size: .78rem; padding: 8px 10px; }
   }
   @media (max-width: 359px) {
+    header { padding: 0 10px; }
+    main { padding: 10px 8px 28px; }
+    .card { padding: 12px; }
+    .header-right-group:has(#headerRight:empty) {
+      width: 100%;
+      margin-left: 0;
+    }
+    .btn.hdr-btn { font-size: .74rem; padding: 8px 6px; gap: 4px; }
+    .btn.hdr-btn svg { width: 13px; height: 13px; }
+    .nav-tab { flex: 1 1 100%; }
     .kpi-grid { grid-template-columns: 1fr; }
+    .qr svg { width: 172px; height: 172px; }
   }
   @media print {
     body { background: #fff; }
@@ -610,7 +744,10 @@
       <span>FastPrint</span>
     </a>
     <div class="header-right-group">
-      <a class="btn sm ghost" id="downloadAndroidBtn" href="/downloads/fastprint-android.apk" download title="FastPrint Android App v2.0.0 Debug Build">Download Android App</a>
+      <a class="btn hdr-btn hdr-blue" id="downloadAndroidBtn" href="https://loxtnccfwlwmfjujrhiq.supabase.co/storage/v1/object/public/app-downloads/FastPrint.apk?download=FastPrint.apk" download="FastPrint.apk" rel="noopener" title="Download FastPrint Android App (v2.2.0 Release APK)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        <span>Download Android App</span>
+      </a>
       <div id="headerRight" class="row"></div>
     </div>
   </div>
@@ -755,7 +892,7 @@
           <button class="btn" id="openDemoBtn" type="button">Launch Interactive Demo</button>
           <button class="btn ghost" id="jumpShowcaseBtn" type="button">View Platform Architecture</button>
         </div>
-        <div class="showcase-grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin-top:8px">
+        <div class="showcase-grid hero-highlights">
           <div class="showcase-item">
             <h3>Problem</h3>
             <p>Shops juggle WhatsApp files, manual page counting, unverified payment screenshots, and idle print queues.</p>
@@ -809,7 +946,7 @@
       </div>
 
       <div class="arch-box">
-        <svg viewBox="0 0 820 130" width="100%" height="130" role="img" aria-label="FastPrint System Architecture Diagram" style="display:block;min-width:640px">
+        <svg class="arch-svg" viewBox="0 0 820 130" width="100%" height="130" role="img" aria-label="FastPrint System Architecture Diagram">
           <rect x="10" y="20" width="165" height="84" rx="8" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.5"/>
           <text x="92" y="45" text-anchor="middle" font-size="11" font-weight="700" fill="#0F172A">Customer QR Web App</text>
           <text x="92" y="63" text-anchor="middle" font-size="9.5" fill="#64748B">https://fast-print-shop.web.app</text>
@@ -844,6 +981,33 @@
           <text x="736" y="63" text-anchor="middle" font-size="9.5" fill="#64748B">Auto Queue + Idempotent Jobs</text>
           <text x="736" y="79" text-anchor="middle" font-size="9.5" fill="#64748B">Admin SDK Status &amp; Cleanup</text>
         </svg>
+        <div class="arch-mobile-flow" aria-label="FastPrint System Architecture Stack">
+          <div class="arch-m-node arch-m-primary">
+            <div class="arch-m-title">Customer QR Web App</div>
+            <div class="arch-m-sub">https://fast-print-shop.web.app · UPI QR &amp; Cash + Print Options</div>
+          </div>
+          <div class="arch-m-arrow" aria-hidden="true">↓</div>
+          <div class="arch-m-node">
+            <div class="arch-m-title">Firebase Auth &amp; Firestore</div>
+            <div class="arch-m-sub">Strict Rules + Price Verification · Multi-Tenant shops &amp; orders</div>
+          </div>
+          <div class="arch-m-arrow" aria-hidden="true">↓</div>
+          <div class="arch-m-split">
+            <div class="arch-m-node">
+              <div class="arch-m-title">Supabase Edge &amp; Storage</div>
+              <div class="arch-m-sub">Private Bucket + Auto File Delete</div>
+            </div>
+            <div class="arch-m-node">
+              <div class="arch-m-title">Razorpay Server Verify</div>
+              <div class="arch-m-sub">HMAC-SHA256 + API + Webhook</div>
+            </div>
+          </div>
+          <div class="arch-m-arrow" aria-hidden="true">↓</div>
+          <div class="arch-m-node arch-m-agent">
+            <div class="arch-m-title">Windows Print Agent</div>
+            <div class="arch-m-sub">Auto Queue + Idempotent Jobs · Admin SDK Status &amp; Cleanup</div>
+          </div>
+        </div>
       </div>
 
       <div class="showcase-grid">
@@ -1025,7 +1189,7 @@
         <div class="no-print" style="margin-top:14px">
           <div class="row" style="margin-bottom:6px">
             <h3 style="margin:0">Transaction History</h3>
-            <input id="finSearch" placeholder="Search order / token / ref…" style="max-width:250px;padding:6px 10px;font-size:.82rem">
+            <input id="finSearch" class="fin-search-input" placeholder="Search order / token / ref…">
           </div>
           <div id="finLedgerWrap"><p class="muted small" style="margin:4px 0 0">No verified transactions in this period.</p></div>
         </div>
@@ -1358,7 +1522,7 @@
         <p class="muted small">Display this QR at your counter so customers can upload and pay directly.</p>
         <div class="row" style="align-items:flex-start;margin-top:12px">
           <div class="qr" id="qrBox"></div>
-          <div style="flex:1;min-width:220px">
+          <div class="qr-link-col">
             <label>Shop Ordering Link <input id="qrLink" readonly></label>
             <div class="actions" style="margin-top:12px">
               <a class="btn sm ghost" id="qrOpenLink" href="#" target="_blank" rel="noopener">Open Ordering Link</a>
