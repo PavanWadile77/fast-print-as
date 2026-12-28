@@ -1,0 +1,18 @@
+{
+  "projects": {
+    "default": "fastprint-app-2026"
+  },
+  "targets": {
+    "fastprint-app-2026": {
+      "hosting": {
+        "fastprint-app-2026": [
+          "fastprint-app-2026"
+        ],
+        "fast-print-shop": [
+          "fast-print-shop"
+        ]
+      }
+    }
+  },
+  "etags": {}
+}

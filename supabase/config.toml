@@ -1,0 +1,16 @@
+project_id = "loxtnccfwlwmfjujrhiq"
+
+[functions.storage-proxy]
+# Authentication uses Firebase Auth RS256 ID tokens verified inside the function,
+# plus server-side Firestore active-shop checks for customer QR uploads.
+verify_jwt = false
+
+[functions.razorpay-payment]
+# Authentication uses Firebase Auth RS256 ID tokens via x-firebase-token
+# plus Razorpay webhook HMAC signatures.
+verify_jwt = false
+
+[functions.agent-gateway]
+# Owner routes verify Firebase Auth RS256 ID tokens via x-firebase-token;
+# Print Agent routes verify shop-scoped HS256 JWTs signed with AGENT_TOKEN_SECRET.
+verify_jwt = false

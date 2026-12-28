@@ -1,0 +1,30 @@
+{
+  "appId": "com.company.FastPrint",
+  "appName": "FastPrint",
+  "webDir": "public",
+  "server": {
+    "url": "https://fast-print-shop.web.app",
+    "androidScheme": "https",
+    "allowNavigation": [
+      "fast-print-shop.web.app",
+      "*.firebaseapp.com",
+      "*.googleapis.com",
+      "checkout.razorpay.com",
+      "api.razorpay.com",
+      "*.razorpay.com"
+    ]
+  },
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1600,
+      "launchAutoHide": true,
+      "backgroundColor": "#FFFFFF",
+      "androidSplashResourceName": "splash",
+      "showSpinner": true,
+      "spinnerColor": "#2563EB"
+    }
+  }
+}

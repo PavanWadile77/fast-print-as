@@ -1,0 +1,24 @@
+{
+  "name": "fastprint",
+  "version": "2.0.0",
+  "description": "FastPrint QR document printing platform powered by Google Firebase",
+  "private": true,
+  "scripts": {
+    "start:agent": "npm --prefix print-agent start",
+    "build:agent-zip": "node scripts/build-agent-bundle.js",
+    "admin:list-requests": "node admin/activate-plan.js --list-requests",
+    "test:unit": "node tests/unit.js",
+    "test": "npm --prefix tests test",
+    "check": "node --check print-agent/agent.js && node --check print-agent/setup-agent.js && node --check scripts/build-agent-bundle.js && node --check admin/activate-plan.js && node --check public/firebase-config.js && node --check public/supabase-config.js && node --check public/pricing.js && node --check public/analytics.js && node --check public/demo.js && node --check public/mobile-bridge.js && node --check public/app.js && node --check supabase/functions/storage-proxy/logic.mjs && node --check supabase/functions/razorpay-payment/logic.mjs && node --check supabase/functions/agent-gateway/logic.mjs && node --check tests/run-all.js && node --check tests/unit.js"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/app": "^7.1.2",
+    "@capacitor/core": "^7.6.11",
+    "@capacitor/network": "^7.0.4",
+    "@capacitor/splash-screen": "^7.0.5"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.6.11"
+  }
+}

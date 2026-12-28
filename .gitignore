@@ -1,0 +1,58 @@
+# Dependencies
+node_modules/
+print-agent/node_modules/
+admin/node_modules/
+tests/node_modules/
+
+# Local Print Agent runtime state, saved PDFs, and startup wrappers
+print-agent/run-agent-hidden.vbs
+print-agent/saved-pdfs/
+.device.json
+print-agent/.device.json
+
+# Environment & credentials (NEVER commit secrets, tokens, keystores, or service accounts)
+.env
+.env.*
+!.env.example
+!print-agent/.env.example
+secrets/
+supabase/.env
+supabase/.temp/
+*service-account*.json
+*serviceAccount*.json
+firebase-adminsdk-*.json
+google-credentials*.json
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+
+# Firebase local artifacts & logs
+.firebase/
+*.log
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+storage-debug.log
+database-debug.log
+
+# Local backups & generated binary release artifacts
+backup/
+release-files/
+*.apk
+*.aab
+
+# OS, build & editor junk
+.DS_Store
+Thumbs.db
+*.tmp
+temp/
+dist/
+
+# Android build caches & local paths
+android/.gradle/
+android/build/
+android/app/build/
+android/capacitor-cordova-android-plugins/build/
+android/local.properties

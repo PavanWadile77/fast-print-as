@@ -1,0 +1,44 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isActiveShop(shopId) {
+      return firestore.exists(/databases/(default)/documents/public_shops/$(shopId))
+        && firestore.get(/databases/(default)/documents/public_shops/$(shopId)).data.plan_active == true
+        && firestore.get(/databases/(default)/documents/public_shops/$(shopId)).data.account_status == 'active'
+        && firestore.get(/databases/(default)/documents/public_shops/$(shopId)).data.plan_expires_at > request.time;
+    }
+
+    function isValidCustomerUpload(fileName) {
+      return request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 20 * 1024 * 1024
+        && fileName.size() <= 240
+        && fileName.matches('(?i)^[0-9]+-[A-Za-z0-9._-]+\\.(pdf|doc|docx|jpg|jpeg|png)$')
+        && (
+          request.resource.contentType == 'application/pdf' ||
+          request.resource.contentType == 'application/msword' ||
+          request.resource.contentType == 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+          request.resource.contentType == 'image/jpeg' ||
+          request.resource.contentType == 'image/png'
+        );
+    }
+
+    // Customer document uploads: uploads/{shopId}/{orderId}/{index-filename}
+    match /uploads/{shopId}/{orderId}/{fileName} {
+      // Customers can upload only new files to an active, unexpired shop.
+      allow create: if resource == null && isActiveShop(shopId) && isValidCustomerUpload(fileName);
+
+      // Only the authenticated shop owner can read or delete files in their shop folder.
+      allow read, delete: if request.auth != null && request.auth.uid == shopId;
+
+      // Never allow overwriting an uploaded customer file.
+      allow update: if false;
+    }
+
+    // Deny all other storage paths
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

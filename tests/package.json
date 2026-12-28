@@ -1,0 +1,16 @@
+{
+  "name": "fastprint-tests",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "unit": "node unit.js",
+    "test": "firebase emulators:exec --project fastprint-app-2026 --only auth,firestore,hosting \"node run-all.js\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^4.0.0",
+    "firebase": "^11.6.1",
+    "jsqr": "^1.4.0",
+    "pdf-lib": "^1.17.1",
+    "qrcode-generator": "^2.0.4"
+  }
+}

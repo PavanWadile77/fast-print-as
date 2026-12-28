@@ -1,0 +1,16 @@
+{
+  "name": "fastprint-agent",
+  "version": "2.0.0",
+  "description": "FastPrint Windows/Linux print agent powered by Firebase Admin SDK",
+  "main": "agent.js",
+  "scripts": {
+    "start": "node agent.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "2.120.1",
+    "dotenv": "^16.4.5",
+    "firebase-admin": "^13.0.2",
+    "pdf-lib": "^1.17.1",
+    "pdf-to-printer": "^5.6.0"
+  }
+}

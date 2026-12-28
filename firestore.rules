@@ -1,0 +1,516 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(shopId) {
+      return isAuthenticated() && request.auth.uid == shopId;
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isValidPhone(val) {
+      return val is string && val.matches('^[0-9]{10}$');
+    }
+
+    function isValidUpi(val) {
+      return val is string && val.size() <= 100 && val.matches('^[A-Za-z0-9._-]{2,}@[A-Za-z]{2,}$');
+    }
+
+    function isValidRate(val) {
+      return val is number && val >= 0 && val <= 10000;
+    }
+
+    function hasExplicitDoubleRates(r) {
+      return ('bw_double' in r) && ('color_double' in r);
+    }
+
+    function isValidRates(r) {
+      return r is map
+        && (
+          (r.size() == 5 && r.keys().hasAll(['bw', 'color', 'spiral', 'staple', 'express']))
+          || (r.size() == 7
+              && r.keys().hasAll(['bw', 'bw_double', 'color', 'color_double', 'spiral', 'staple', 'express'])
+              && isValidRate(r.bw_double)
+              && isValidRate(r.color_double))
+        )
+        && isValidRate(r.bw)
+        && isValidRate(r.color)
+        && isValidRate(r.spiral)
+        && isValidRate(r.staple)
+        && isValidRate(r.express);
+    }
+
+    function isShopActiveData(shopData) {
+      return shopData.plan_active == true
+        && shopData.account_status == 'active'
+        && shopData.plan_expires_at is timestamp
+        && shopData.plan_expires_at > request.time;
+    }
+
+    function expectedOrderFilePrice(f, r, hasDouble) {
+      let isColor = f.color == 'Color';
+      let singleRate = isColor ? r.color : r.bw;
+      return ((f.sides == 'Double'
+        ? (hasDouble
+            ? ((f.billable_pages / 2) * (isColor ? r.color_double : r.bw_double)
+               + (f.billable_pages % 2) * singleRate)
+            : (f.billable_pages * singleRate * 0.85))
+        : (f.billable_pages * singleRate))
+        + (f.binding == 'Spiral' ? r.spiral : (f.binding == 'Staple' ? r.staple : 0.0))) * f.copies
+        + (f.urgency == 'Express' ? r.express : 0.0);
+    }
+
+    function isValidOrderFile(f, pathRegex, r, hasDouble) {
+      return f is map
+        && f.size() == 19
+        && f.name is string && f.name.matches('(?s).{1,200}')
+        && f.size is int && f.size > 0 && f.size <= 20971520
+        && f.path.matches(pathRegex)
+        && f.page_count is int && f.page_count <= 5000
+        && f.billable_pages is int && f.billable_pages >= 1 && f.billable_pages <= f.page_count
+        && f.pages is string && (f.pages != '' || f.billable_pages == f.page_count)
+        && f.copies is int && f.copies >= 1 && f.copies <= 100
+        && (f.bucket + f.content_type + f.color + f.sides + f.paper + f.orientation + f.binding + f.urgency)
+          .matches('^print-files(application/(pdf|msword|vnd\\.openxmlformats-officedocument\\.wordprocessingml\\.document)|image/(jpeg|png))(B&W|Color)(Single|Double)(A4|A3|Letter|Legal)(Portrait|Landscape)(None|Spiral|Staple)(Normal|Express)$')
+        && !f.printed && !f.deleted
+        && math.abs(expectedOrderFilePrice(f, r, hasDouble) - f.price) <= 0.006;
+    }
+
+    function isValidShopBase(data, shopId) {
+      return data.id == shopId
+        && data.owner_uid == shopId
+        && isNonEmptyString(data.owner_email, 200)
+        && isNonEmptyString(data.shop_name, 100)
+        && isNonEmptyString(data.owner_name, 100)
+        && isValidPhone(data.phone)
+        && isNonEmptyString(data.address, 250)
+        && isNonEmptyString(data.city, 80)
+        && isValidUpi(data.upi)
+        && isValidRates(data.rates)
+        && data.auto_print is bool
+        && (!('allow_cash_auto_print' in data) || data.allow_cash_auto_print is bool)
+        && (!('file_retention' in data) || data.file_retention in ['immediate', '24h']);
+    }
+
+    // ---------- Private Shops Collection (Owner + Admin SDK only) ----------
+    match /shops/{shopId} {
+      // Only the owning shop owner can read their private shop record (email, printers, agent status, plan metadata).
+      allow get: if isOwner(shopId);
+      allow list: if false;
+
+      // Shop owner creates their own private shop once, starting with a 30-day free trial.
+      allow create: if isOwner(shopId)
+        && !exists(/databases/$(database)/documents/shops/$(shopId))
+        && request.resource.data.keys().hasAll([
+          'id', 'owner_uid', 'owner_email', 'shop_name', 'owner_name', 'phone',
+          'address', 'city', 'upi', 'rates', 'auto_print', 'printer', 'printers',
+          'agent_last_seen', 'plan', 'plan_active', 'plan_expires_at',
+          'plan_requested', 'account_status', 'created_at', 'updated_at'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'id', 'owner_uid', 'owner_email', 'shop_name', 'owner_name', 'phone',
+          'address', 'city', 'upi', 'rates', 'auto_print', 'allow_cash_auto_print',
+          'printer', 'printers', 'agent_last_seen', 'plan', 'plan_active',
+          'plan_expires_at', 'plan_requested', 'account_status', 'created_at', 'updated_at'
+        ])
+        && isValidShopBase(request.resource.data, shopId)
+        && (request.auth.token.email == null || request.resource.data.owner_email == request.auth.token.email)
+        && request.resource.data.printer == ''
+        && request.resource.data.printers is list
+        && request.resource.data.printers.size() == 0
+        && request.resource.data.agent_last_seen == null
+        && request.resource.data.plan == 'trial'
+        && request.resource.data.plan_active == true
+        && request.resource.data.plan_requested == ''
+        && request.resource.data.account_status == 'active'
+        && request.resource.data.plan_expires_at is timestamp
+        && request.resource.data.plan_expires_at > request.time
+        && request.resource.data.plan_expires_at <= request.time + duration.value(31, 'd')
+        && request.resource.data.created_at == request.time
+        && request.resource.data.updated_at == request.time;
+
+      // Shop owner can update shop profile, rates, printer choice, cash auto-print policy, and plan_requested.
+      // Subscription activation, expiry, account_status, and agent printer telemetry are locked.
+      allow update: if isOwner(shopId)
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'id', 'owner_uid', 'owner_email', 'plan', 'plan_active',
+          'plan_expires_at', 'account_status', 'created_at',
+          'subscription_status', 'subscription_started_at', 'payment_status',
+          'payment_amount', 'payment_method', 'razorpay_order_id',
+          'razorpay_payment_id', 'payment_verified_at',
+          'pending_subscription_order_id', 'pending_subscription_plan',
+          'printers', 'default_printer', 'printer_status', 'printer_last_seen',
+          'printer_auto_selected', 'agent_last_seen',
+          'shop_id', 'agent_status', 'computer_name', 'available_printers',
+          'selected_printer', 'last_seen', 'agent_version',
+          'printer_refresh_completed_at', 'test_print_status',
+          'test_print_printer', 'test_print_error', 'test_print_completed_at', 'agent_error',
+          'printer_mode', 'pdf_output_dir', 'pdf_server_port'
+        ])
+        && request.resource.data.keys().hasAll([
+          'id', 'owner_uid', 'owner_email', 'shop_name', 'owner_name', 'phone',
+          'address', 'city', 'upi', 'rates', 'auto_print', 'printer', 'printers',
+          'agent_last_seen', 'plan', 'plan_active', 'plan_expires_at',
+          'plan_requested', 'account_status', 'created_at', 'updated_at'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'id', 'owner_uid', 'owner_email', 'shop_name', 'owner_name', 'phone',
+          'address', 'city', 'upi', 'rates', 'auto_print', 'allow_cash_auto_print',
+          'file_retention', 'include_virtual_printers',
+          'printer_refresh_requested_at', 'test_print_requested_at',
+          'printer', 'printers', 'default_printer', 'printer_status', 'printer_last_seen',
+          'printer_auto_selected', 'agent_last_seen',
+          'shop_id', 'agent_status', 'computer_name', 'available_printers',
+          'selected_printer', 'last_seen', 'agent_version',
+          'printer_refresh_completed_at', 'test_print_status',
+          'test_print_printer', 'test_print_error', 'test_print_completed_at', 'agent_error',
+          'printer_mode', 'pdf_output_dir', 'pdf_server_port',
+          'plan', 'plan_active',
+          'plan_expires_at', 'plan_requested', 'account_status', 'created_at', 'updated_at',
+          'subscription_status', 'subscription_started_at', 'payment_status',
+          'payment_amount', 'payment_method', 'razorpay_order_id',
+          'razorpay_payment_id', 'payment_verified_at',
+          'pending_subscription_order_id', 'pending_subscription_plan'
+        ])
+        && isValidShopBase(request.resource.data, shopId)
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['file_retention'])
+            || request.resource.data.file_retention == 'immediate')
+        && request.resource.data.printer is string
+        && request.resource.data.printer.size() <= 200
+        && (!('include_virtual_printers' in request.resource.data) || request.resource.data.include_virtual_printers is bool)
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['printer_refresh_requested_at'])
+            || request.resource.data.printer_refresh_requested_at == request.time)
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['test_print_requested_at'])
+            || (request.resource.data.test_print_requested_at == request.time
+                && request.resource.data.printer is string
+                && request.resource.data.printer.size() > 0))
+        && request.resource.data.plan_requested in ['', 'weekly', 'monthly', 'yearly']
+        && request.resource.data.updated_at == request.time;
+
+      allow delete: if false;
+    }
+
+    // ---------- Public Shops Collection (Customer QR Ordering Only) ----------
+    match /public_shops/{shopId} {
+      // Customers can fetch a specific shop by ID (QR link). Listing all shops is disabled.
+      allow get: if true;
+      allow list: if false;
+
+      // Created atomically alongside shops/{shopId} with identical 30-day trial bounds.
+      allow create: if isOwner(shopId)
+        && !exists(/databases/$(database)/documents/public_shops/$(shopId))
+        && request.resource.data.size() == 11
+        && request.resource.data.keys().hasAll([
+          'id', 'shop_name', 'phone', 'address', 'city', 'upi',
+          'rates', 'plan_active', 'plan_expires_at', 'account_status', 'updated_at'
+        ])
+        && request.resource.data.id == shopId
+        && isNonEmptyString(request.resource.data.shop_name, 100)
+        && isValidPhone(request.resource.data.phone)
+        && isNonEmptyString(request.resource.data.address, 250)
+        && isNonEmptyString(request.resource.data.city, 80)
+        && isValidUpi(request.resource.data.upi)
+        && isValidRates(request.resource.data.rates)
+        && request.resource.data.plan_active == true
+        && request.resource.data.account_status == 'active'
+        && request.resource.data.plan_expires_at is timestamp
+        && request.resource.data.plan_expires_at > request.time
+        && request.resource.data.plan_expires_at <= request.time + duration.value(31, 'd')
+        && getAfter(/databases/$(database)/documents/shops/$(shopId)).data.plan_expires_at == request.resource.data.plan_expires_at
+        && request.resource.data.updated_at == request.time;
+
+      // Owner can sync only public business details and rates; subscription/status fields are locked.
+      allow update: if isOwner(shopId)
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'id', 'plan_active', 'plan_expires_at', 'account_status'
+        ])
+        && request.resource.data.size() == 11
+        && isNonEmptyString(request.resource.data.shop_name, 100)
+        && isValidPhone(request.resource.data.phone)
+        && isNonEmptyString(request.resource.data.address, 250)
+        && isNonEmptyString(request.resource.data.city, 80)
+        && isValidUpi(request.resource.data.upi)
+        && isValidRates(request.resource.data.rates)
+        && request.resource.data.updated_at == request.time;
+
+      allow delete: if false;
+    }
+
+    function validateOrderBody(data, files, n, rates, pathRegex) {
+      let hasDouble = hasExplicitDoubleRates(rates);
+      return (data.token + ':' + data.payment + ':' + data.status)
+          .matches('^[0-9]{4}:(UPI|Cash|Razorpay):Received$')
+        && data.customer_name is string
+        && data.customer_name.size() <= 80
+        && data.customer_name.matches('(?s).*\\S.*')
+        && (data.phone == null
+            || data.phone == ''
+            || (data.phone is string && data.phone.matches('^[6-9][0-9]{9}$')))
+        && !data.printed
+        && !data.files_deleted
+        && data.printed_at == null
+        && data.print_error == null
+        && data.retry_count == 0
+        && data.created_at == request.time
+        && data.updated_at == request.time
+        && n >= 1 && n <= 3
+        && isValidOrderFile(files[0], pathRegex, rates, hasDouble)
+        && (n <= 1 || isValidOrderFile(files[1], pathRegex, rates, hasDouble))
+        && (n <= 2 || isValidOrderFile(files[2], pathRegex, rates, hasDouble))
+        && math.abs(
+          (files[0].price
+            + (n > 1 ? files[1].price : 0.0)
+            + (n > 2 ? files[2].price : 0.0))
+          - data.total
+        ) <= 0.015;
+    }
+
+    function isValidOrderCreate(data, orderId) {
+      let shop = get(/databases/$(database)/documents/public_shops/$(data.shop_id));
+      let sz = data.size();
+      return (sz == 16 || (
+          sz == 22
+          && data.payment_status == 'pending'
+          && data.collected_amount == 0
+          && data.paid_at == null
+          && data.print_status == 'pending'
+          && data.print_attempts == 0
+          && (data.customer_uid == null || (request.auth != null && data.customer_uid == request.auth.uid))
+        ))
+        && data.id == orderId
+        && data.shop_id is string && data.shop_id.size() <= 128
+        && data.files is list
+        && shop != null
+        && isShopActiveData(shop.data)
+        && validateOrderBody(
+          data,
+          data.files,
+          data.files.size(),
+          shop.data.rates,
+          '(?i)^uploads/' + data.shop_id + '/' + orderId + '/[0-9]+-[A-Za-z0-9._-]+\\.(pdf|doc|docx|jpg|jpeg|png)$'
+        );
+    }
+
+    function isValidOrderStatusChange(oldStatus, newStatus) {
+      return newStatus == oldStatus
+        || (oldStatus == 'Received' && newStatus in ['Printing', 'Ready'])
+        || (oldStatus == 'Printing' && newStatus == 'Ready')
+        || (oldStatus == 'Ready' && newStatus == 'Collected');
+    }
+
+    function isValidOwnerPrintTransition(oldData, newData, changed) {
+      let oldPs = ('print_status' in oldData && oldData.print_status is string)
+        ? oldData.print_status
+        : (oldData.printed ? 'completed' : 'pending');
+      let newPs = ('print_status' in newData && newData.print_status is string)
+        ? newData.print_status
+        : oldPs;
+      let newPay = ('payment_status' in newData && newData.payment_status is string)
+        ? newData.payment_status
+        : 'pending';
+      let isPrintNow = newPs == 'pending'
+        && oldPs == 'pending'
+        && !oldData.files_deleted
+        && newData.print_requested_at == request.time
+        && !(newPay in ['cancelled', 'refunded'])
+        && !changed.hasAny(['print_cancelled_at']);
+      let isRetryPrint = newPs == 'retry_pending'
+        && (oldPs == 'failed' || (oldPs == 'pending' && ('print_error' in oldData) && oldData.print_error != null))
+        && !oldData.files_deleted
+        && newData.retry_count == 0
+        && newData.print_error == null
+        && newData.print_requested_at == request.time
+        && !(newPay in ['cancelled', 'refunded'])
+        && !changed.hasAny(['print_cancelled_at']);
+      let isCancelPrint = newPs == 'cancelled'
+        && oldPs in ['pending', 'failed', 'retry_pending']
+        && newData.print_cancelled_at == request.time
+        && newData.printed == false
+        && !changed.hasAny(['print_requested_at']);
+      let hasDestinationFields = changed.hasAny([
+        'pdf_status', 'pdf_error', 'pdf_attempts', 'pdf_requested_at',
+        'physical_print_status', 'physical_print_error', 'physical_print_attempts',
+        'physical_print_printer', 'physical_print_requested_at'
+      ]);
+      return !hasDestinationFields
+        && (!changed.hasAny(['print_status', 'print_requested_at', 'print_cancelled_at'])
+          || (oldData.printed == false && (isPrintNow || isRetryPrint || isCancelPrint)));
+    }
+
+    function isValidOwnerDestinationRequest(oldData, newData, changed, destination) {
+      let statusField = destination == 'pdf' ? 'pdf_status' : 'physical_print_status';
+      let errorField = destination == 'pdf' ? 'pdf_error' : 'physical_print_error';
+      let attemptsField = destination == 'pdf' ? 'pdf_attempts' : 'physical_print_attempts';
+      let requestedAtField = destination == 'pdf' ? 'pdf_requested_at' : 'physical_print_requested_at';
+      let oldDestinationStatus = oldData.get(statusField, '');
+      let newDestinationStatus = newData.get(statusField, '');
+      let isFreshRequest = oldDestinationStatus == '' && newDestinationStatus == 'pending';
+      let isRetryRequest = oldDestinationStatus == 'failed' && newDestinationStatus == 'retry_pending';
+      let requestPrintStatus = isRetryRequest ? 'retry_pending' : 'pending';
+      let allowedChanged = destination == 'pdf'
+        ? changed.hasOnly([
+            'pdf_status', 'pdf_error', 'pdf_attempts', 'pdf_requested_at',
+            'print_status', 'print_requested_at', 'updated_at'
+          ])
+        : changed.hasOnly([
+            'physical_print_status', 'physical_print_error', 'physical_print_attempts',
+            'physical_print_printer', 'physical_print_requested_at',
+            'print_status', 'print_requested_at', 'updated_at'
+          ]);
+      return destination in ['pdf', 'physical']
+        && (isFreshRequest || isRetryRequest)
+        && oldData.payment_status == 'paid'
+        && (destination == 'pdf' || oldData.printed == false)
+        && oldData.files_deleted == false
+        && oldData.files is list
+        && oldData.files.size() > 0
+        && (oldData.status in ['Received', 'Printing']
+          || (destination == 'pdf' && oldData.status == 'Ready'))
+        && oldData.get('active_print_destination', null) == null
+        && oldData.get('print_lock_id', null) == null
+        && oldData.get('print_status', 'pending') in ['pending', 'retry_pending', 'failed', 'completed']
+        && newData.get(statusField, '') == (isRetryRequest ? 'retry_pending' : 'pending')
+        && newData.get(errorField, 'unset') == null
+        && newData.get(attemptsField, -1) == 0
+        && newData.get(requestedAtField, null) == request.time
+        && newData.print_status == requestPrintStatus
+        && newData.print_requested_at == request.time
+        && newData.updated_at == request.time
+        && (destination != 'physical'
+          || (newData.get('physical_print_printer', '') is string
+            && newData.get('physical_print_printer', '').size() > 0
+            && newData.get('physical_print_printer', '').size() <= 200))
+        && allowedChanged;
+    }
+
+    function isValidOwnerPaymentTransition(oldData, newData, changed) {
+      let oldPay = ('payment_status' in oldData && oldData.payment_status is string)
+        ? oldData.payment_status
+        : 'pending';
+      let hasVerifiedTotal = ('verified_total' in oldData) && (oldData.verified_total is number);
+      let matchesAmount = ('collected_amount' in newData)
+        && (newData.collected_amount is number)
+        && newData.collected_amount > 0
+        && (math.abs(newData.collected_amount - oldData.total) <= 0.02
+            || (hasVerifiedTotal && math.abs(newData.collected_amount - oldData.verified_total) <= 0.02));
+      let isConfirmPaid = oldPay in ['pending', 'failed']
+        && (!('payment' in oldData) || oldData.payment != 'Razorpay')
+        && ('payment_status' in newData) && newData.payment_status == 'paid'
+        && matchesAmount
+        && ('paid_at' in newData) && newData.paid_at == request.time
+        && ('payment_confirmed_by' in newData) && newData.payment_confirmed_by == 'owner'
+        && (!('payment_ref' in newData) || newData.payment_ref == null || (newData.payment_ref is string && newData.payment_ref.size() <= 120))
+        && !changed.hasAny(['refunded_at', 'refunded_amount', 'cancelled_at']);
+      let isMarkFailed = oldPay == 'pending'
+        && ('payment_status' in newData) && newData.payment_status == 'failed'
+        && (!('collected_amount' in newData) || newData.collected_amount == 0)
+        && (!('paid_at' in newData) || newData.paid_at == null)
+        && !changed.hasAny(['paid_at', 'payment_confirmed_by', 'refunded_at', 'refunded_amount', 'cancelled_at']);
+      let isRefund = oldPay == 'paid'
+        && (!('payment' in oldData) || oldData.payment != 'Razorpay')
+        && (!('payment_method' in oldData) || oldData.payment_method != 'razorpay')
+        && ('payment_status' in newData) && newData.payment_status == 'refunded'
+        && ('refunded_at' in newData) && newData.refunded_at == request.time
+        && ('refunded_amount' in newData) && newData.refunded_amount is number
+        && newData.refunded_amount > 0
+        && ('collected_amount' in oldData) && oldData.collected_amount is number
+        && newData.refunded_amount <= oldData.collected_amount
+        && !changed.hasAny(['collected_amount', 'paid_at', 'payment_confirmed_by', 'cancelled_at']);
+      let isCancelUnpaid = oldPay in ['pending', 'failed']
+        && ('payment_status' in newData) && newData.payment_status == 'cancelled'
+        && ('cancelled_at' in newData) && newData.cancelled_at == request.time
+        && (!('collected_amount' in newData) || newData.collected_amount == 0)
+        && (!('paid_at' in newData) || newData.paid_at == null)
+        && !changed.hasAny(['collected_amount', 'paid_at', 'payment_confirmed_by', 'refunded_at', 'refunded_amount']);
+      return !changed.hasAny([
+          'payment_status', 'collected_amount', 'paid_at', 'payment_ref',
+          'payment_confirmed_by', 'refunded_at', 'refunded_amount', 'cancelled_at'
+        ])
+        || isConfirmPaid || isMarkFailed || isRefund || isCancelUnpaid;
+    }
+
+    function isValidOwnerOrderUpdate(oldData, newData) {
+      let changed = newData.diff(oldData).affectedKeys();
+      let isRetryReset = changed.hasAny(['retry_count', 'print_error'])
+        ? (oldData.printed == false
+            && oldData.print_error != null
+            && newData.retry_count == 0
+            && newData.print_error == null
+            && (newData.status == 'Printing' || (('print_status' in newData) && newData.print_status == 'retry_pending')))
+        : true;
+      return changed.hasOnly([
+          'status', 'files', 'files_deleted', 'printed', 'printed_at',
+          'print_error', 'retry_count', 'print_status', 'print_requested_at',
+          'print_cancelled_at', 'payment_status', 'collected_amount', 'paid_at',
+          'payment_ref', 'payment_confirmed_by', 'refunded_at', 'refunded_amount',
+          'cancelled_at', 'updated_at', 'pdf_status', 'pdf_error', 'pdf_attempts',
+          'pdf_requested_at', 'physical_print_status', 'physical_print_error',
+          'physical_print_attempts', 'physical_print_printer', 'physical_print_requested_at'
+        ])
+        && isValidOrderStatusChange(oldData.status, newData.status)
+        && (!oldData.printed || newData.printed == true)
+        && (oldData.printed || !newData.printed || newData.status == 'Ready')
+        && (!oldData.files_deleted || newData.files_deleted == true)
+        && newData.files is list
+        && newData.files.size() == oldData.files.size()
+        && newData.files_deleted is bool
+        && newData.printed is bool
+        && isRetryReset
+        && (isValidOwnerPrintTransition(oldData, newData, changed)
+          || isValidOwnerDestinationRequest(oldData, newData, changed, 'pdf')
+          || isValidOwnerDestinationRequest(oldData, newData, changed, 'physical'))
+        && isValidOwnerPaymentTransition(oldData, newData, changed)
+        && newData.updated_at == request.time;
+    }
+
+    // ---------- Orders Collection ----------
+    match /orders/{orderId} {
+      // Only the owning shop can read its own orders. Customers cannot read any orders.
+      allow get, list: if isAuthenticated() && resource.data.shop_id == request.auth.uid;
+
+      // Customers can create orders ONLY at an active, unexpired shop, with backend-verified pricing.
+      allow create: if isValidOrderCreate(request.resource.data, orderId);
+
+      // Shop owner can advance status forward, purge files, trigger queue actions, or record strictly validated payment transitions.
+      allow update: if isAuthenticated()
+        && resource.data.shop_id == request.auth.uid
+        && isValidOwnerOrderUpdate(resource.data, request.resource.data);
+
+      allow delete: if false;
+    }
+
+    // ---------- Print Audit Logs (Admin SDK writes only, Owner read-only) ----------
+    match /print_logs/{logId} {
+      allow get, list: if isAuthenticated() && resource.data.shop_id == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    // ---------- Subscription Payment History (Trusted Backend writes only, Owner read-only) ----------
+    match /subscription_payments/{paymentId} {
+      allow get, list: if isAuthenticated() && resource.data.shop_id == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    // ---------- Multi-Tenant Print Agent Pairing & Devices (Trusted Backend writes only) ----------
+    match /agent_pair_codes/{codeHash} {
+      allow read, write: if false;
+    }
+
+    match /agent_devices/{deviceId} {
+      allow get, list: if isAuthenticated() && resource.data.shop_id == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    // Deny all other collections by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

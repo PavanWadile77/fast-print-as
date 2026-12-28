@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">FastPrint</string>
+    <string name="title_activity_main">FastPrint</string>
+    <string name="package_name">com.company.FastPrint</string>
+    <string name="custom_url_scheme">com.company.FastPrint</string>
+</resources>

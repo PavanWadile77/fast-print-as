@@ -1,0 +1,1380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FastPrint · Instant Document Printing</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232563EB'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-family='system-ui,sans-serif' font-weight='800' font-size='30' fill='white'%3EFP%3C/text%3E%3C/svg%3E">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="/firebase-config.js"></script>
+<script src="/supabase-config.js"></script>
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+<style>
+  :root {
+    --accent: #2563EB;
+    --accent-hover: #1D4ED8;
+    --accent-soft: #EFF6FF;
+    --accent-border: #BFDBFE;
+    --bg: #FFFFFF;
+    --surface: #FFFFFF;
+    --surface-subtle: #F8FAFC;
+    --text: #0F172A;
+    --muted: #64748B;
+    --border: #E5E7EB;
+    --danger: #DC2626;
+    --danger-soft: #FEF2F2;
+    --ok: #15803D;
+    --ok-soft: #DCFCE7;
+    --warn: #B45309;
+    --warn-soft: #FEF3C7;
+    --radius: 10px;
+    --radius-sm: 8px;
+  }
+  .num { font-variant-numeric: tabular-nums; }
+  .landing-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(300px, .9fr); gap: 18px; align-items: start; margin-top: 8px; }
+  @media (max-width: 860px) { .landing-grid { grid-template-columns: 1fr; } }
+  .hero-badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: .74rem; font-weight: 600; background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-border); }
+  .hero-title { font-size: 1.65rem; font-weight: 800; letter-spacing: -0.025em; line-height: 1.2; margin: 10px 0 8px; color: var(--text); }
+  .showcase-section { margin-top: 20px; border-top: 1px solid var(--border); padding-top: 18px; }
+  .showcase-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin-top: 12px; }
+  .showcase-item { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 14px; background: var(--surface); }
+  .showcase-item h3 { margin: 0 0 4px; font-size: .9rem; color: var(--text); }
+  .showcase-item p { margin: 0; font-size: .82rem; color: var(--muted); }
+  .arch-box { border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; background: var(--surface-subtle); margin-top: 12px; overflow-x: auto; }
+  .filter-pills { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+  .filter-pill { border: 1px solid var(--border); background: #fff; color: var(--muted); padding: 5px 11px; border-radius: 999px; font-size: .78rem; font-weight: 600; cursor: pointer; }
+  .filter-pill.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .bi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 12px; }
+  .bi-box { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px; background: var(--surface); }
+  .bar-track { height: 7px; background: #E5E7EB; border-radius: 999px; overflow: hidden; margin-top: 4px; }
+  .bar-fill { height: 100%; background: var(--accent); border-radius: 999px; }
+  .demo-banner { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--warn-soft); border: 1px solid #FDE68A; color: var(--warn); padding: 9px 14px; border-radius: var(--radius-sm); font-size: .82rem; font-weight: 600; margin-bottom: 14px; }
+  * { box-sizing: border-box; }
+  html, body { max-width: 100%; overflow-x: hidden; }
+  body {
+    margin: 0;
+    font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  input, select, button {
+    font-family: inherit;
+    transition: border-color .15s ease, background-color .15s ease, box-shadow .15s ease;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  header {
+    padding: 0 20px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, .04);
+    position: sticky;
+    top: 0;
+    z-index: 20;
+  }
+  .header-inner {
+    max-width: 1180px;
+    margin: 0 auto;
+    min-height: 62px;
+    padding: 10px 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .header-right-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-left: auto;
+  }
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    font-weight: 800;
+    font-size: 1.12rem;
+    color: var(--text);
+    text-decoration: none;
+    letter-spacing: -0.02em;
+  }
+  .brand-mark {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: var(--accent);
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    font-size: .86rem;
+  }
+  main { max-width: 1180px; margin: 0 auto; padding: 20px 16px 40px; }
+  #customer { max-width: 780px; margin: 0 auto; }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+    margin-bottom: 14px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, .04);
+    min-width: 0;
+  }
+  .shop-profile-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--accent);
+  }
+  .shop-profile-title { font-size: 1.3rem; font-weight: 800; letter-spacing: -0.02em; margin: 0; color: var(--text); }
+  .profile-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    margin-top: 8px;
+    font-size: .84rem;
+    color: var(--muted);
+  }
+  .profile-meta-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .profile-meta-item strong { color: var(--text); font-weight: 600; }
+  h1, h2 { margin: 0 0 4px; font-size: 1.12rem; font-weight: 700; letter-spacing: -0.015em; color: var(--text); }
+  h3 { margin: 0 0 8px; font-size: .95rem; font-weight: 600; color: var(--text); }
+  .muted { color: var(--muted); font-size: .88rem; }
+  .small { font-size: .8rem; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin-top: 10px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 10px; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+  .kpi {
+    background: #FFFFFF;
+    border: 1px solid var(--border);
+    border-left-width: 3px;
+    border-radius: 8px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-height: 76px;
+    min-width: 0;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, .03);
+    transition: transform .15s ease, box-shadow .15s ease;
+  }
+  .kpi:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 4px 10px rgba(15, 23, 42, .06);
+  }
+  .kpi-title-row { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+  .kpi-title-row svg { width: 13px; height: 13px; max-width: 13px; max-height: 13px; flex-shrink: 0; display: block; }
+  .kpi.kpi-primary { background: var(--surface); }
+  .kpi-label { font-size: .68rem; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; line-height: 1.25; }
+  .kpi-val { font-size: 1.22rem; font-weight: 800; color: var(--text); margin: 4px 0 2px; letter-spacing: -0.02em; line-height: 1.2; overflow-wrap: anywhere; }
+  .kpi-val-status { font-size: 1.05rem; }
+  .kpi-sub { font-size: .72rem; color: var(--muted); margin: 0; line-height: 1.3; overflow-wrap: anywhere; }
+  .kpi.income .kpi-val { color: var(--accent); }
+  .kpi-blue { background: #F8FAFF; border-color: #DBEAFE; border-left-color: #2563EB; }
+  .kpi-blue .kpi-title-row svg { color: #2563EB; }
+  .kpi-blue .kpi-label, .kpi-blue .kpi-val { color: #1E3A8A; }
+  .kpi-orange { background: #FFFBF5; border-color: #FFEDD5; border-left-color: #F97316; }
+  .kpi-orange .kpi-title-row svg { color: #EA580C; }
+  .kpi-orange .kpi-label, .kpi-orange .kpi-val { color: #9A3412; }
+  .kpi-green { background: #F6FEF9; border-color: #DCFCE7; border-left-color: #16A34A; }
+  .kpi-green .kpi-title-row svg { color: #16A34A; }
+  .kpi-green .kpi-label, .kpi-green .kpi-val { color: #14532D; }
+  .kpi-purple { background: #FCF9FF; border-color: #F3E8FF; border-left-color: #7C3AED; }
+  .kpi-purple .kpi-title-row svg { color: #7C3AED; }
+  .kpi-purple .kpi-label, .kpi-purple .kpi-val { color: #4C1D95; }
+
+  /* Navigation */
+  .owner-nav {
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 5px;
+    margin-bottom: 14px;
+    align-items: center;
+  }
+  .nav-tab {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    min-height: 40px;
+    padding: 8px 13px;
+    border-radius: var(--radius-sm);
+    font-size: .86rem;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .nav-tab svg { width: 15px; height: 15px; flex-shrink: 0; }
+  .nav-tab:hover { background: var(--surface-subtle); color: var(--text); }
+  .nav-tab.active { background: var(--accent); color: #fff; }
+  .nav-badge {
+    background: var(--accent-soft);
+    color: var(--accent);
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: .72rem;
+    font-weight: 700;
+  }
+  .nav-tab.active .nav-badge { background: rgba(255, 255, 255, .24); color: #fff; }
+
+  /* Form controls */
+  label { font-size: .82rem; font-weight: 600; color: var(--muted); display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .label-row { display: inline-flex; align-items: center; gap: 2px; }
+  .req-mark { color: var(--danger); font-weight: 700; }
+  .field-err { color: var(--danger); font-size: .78rem; font-weight: 600; min-height: 1.1em; line-height: 1.3; }
+  input, select {
+    padding: 9px 11px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    font-size: .9rem;
+    width: 100%;
+    min-width: 0;
+    background: #fff;
+    color: var(--text);
+  }
+  input.input-invalid { border-color: var(--danger); background: var(--danger-soft); }
+  input:focus, select:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(37, 99, 235, .14);
+    outline: none;
+  }
+  input[readonly] { background: var(--surface-subtle); color: var(--muted); }
+  .file-name-wrap { overflow-wrap: anywhere; word-break: break-word; min-width: 0; }
+  .customer-details-box { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
+  .checkout-total-bar {
+    margin-top: 16px;
+    padding: 14px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .btn-lg { padding: 11px 22px; font-size: .95rem; font-weight: 700; }
+
+  /* Buttons */
+  .btn {
+    background: var(--accent);
+    color: #fff;
+    border: 1px solid var(--accent);
+    padding: 9px 15px;
+    border-radius: var(--radius-sm);
+    font-weight: 600;
+    cursor: pointer;
+    font-size: .88rem;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+  .btn:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+  .btn.ghost { background: #fff; color: var(--text); border-color: var(--border); }
+  .btn.ghost:hover:not(:disabled) { background: var(--surface-subtle); border-color: var(--accent); color: var(--accent); }
+  .btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+  .btn.ok { background: var(--ok); border-color: var(--ok); color: #fff; }
+  .btn.warn { background: var(--warn); border-color: var(--warn); color: #fff; }
+  .btn.sm { padding: 6px 11px; font-size: .8rem; border-radius: var(--radius-sm); }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+
+  /* Pills & Alerts */
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: .75rem;
+    font-weight: 600;
+    background: var(--surface-subtle);
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+  .pill.ok { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
+  .pill.warn { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
+  .pill.err { background: var(--danger-soft); color: var(--danger); border-color: transparent; }
+  .callout {
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 10px 12px;
+    font-size: .84rem;
+    color: var(--text);
+    margin-top: 10px;
+  }
+  .notice {
+    background: var(--warn-soft);
+    color: var(--warn);
+    border: 1px solid #FDE68A;
+    padding: 8px 11px;
+    border-radius: var(--radius-sm);
+    font-size: .84rem;
+    margin-top: 8px;
+  }
+  .success-msg { color: var(--ok); font-size: .84rem; font-weight: 600; min-height: 1.2em; margin-top: 8px; }
+  .err { color: var(--danger); font-size: .84rem; font-weight: 600; min-height: 1.2em; margin: 8px 0 0; }
+  .empty-state {
+    text-align: center;
+    padding: 20px 14px;
+    border: 1px dashed var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface-subtle);
+    color: var(--muted);
+    font-size: .88rem;
+    margin-top: 10px;
+  }
+
+  /* Printer bar */
+  .printer-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 14px 18px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface-subtle);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, .03);
+    margin-bottom: 14px;
+  }
+  .printer-bar-info { display: flex; align-items: flex-start; gap: 12px; min-width: 0; flex: 1; }
+  .printer-bar-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 9px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    border: 1px solid var(--accent-border);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .printer-bar-icon svg { width: 19px; height: 19px; }
+  .printer-select-inline { width: auto; min-width: 210px; max-width: 100%; padding: 6px 10px; font-size: .84rem; }
+
+  /* Customer Upload & Order UI */
+  .drop {
+    border: 1.5px dashed var(--accent);
+    border-radius: var(--radius);
+    padding: 26px 16px;
+    text-align: center;
+    background: var(--accent-soft);
+    cursor: pointer;
+    display: block;
+  }
+  .drop:hover, .drop.dragover { background: #DBEAFE; border-color: var(--accent-hover); }
+  .drop input { display: none; }
+  .file {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 13px 14px;
+    margin-top: 10px;
+    background: #fff;
+  }
+  .queue-item { border-left: 3px solid var(--accent); }
+  .queue-item.is-failed { border-left-color: var(--danger); }
+  .instr {
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    padding: 9px 11px;
+    border-radius: var(--radius-sm);
+    font-size: .84rem;
+    margin: 8px 0;
+  }
+  .spec-grid { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .spec-chip {
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 2px 7px;
+    font-size: .75rem;
+    color: var(--text);
+  }
+  .spec-chip span { color: var(--muted); }
+  .breakdown-box {
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 10px 12px;
+    margin-top: 10px;
+  }
+  .breakdown-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: .84rem;
+    padding: 4px 0;
+    border-bottom: 1px dashed var(--border);
+  }
+  .breakdown-row:last-child { border-bottom: 0; }
+  .pay-options { display: grid; gap: 8px; margin-top: 12px; }
+  .pay-opt {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    color: var(--text);
+    background: #fff;
+  }
+  .pay-opt:has(input:checked) {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .pay-opt input { width: auto; margin: 0; box-shadow: none; }
+  .pay-opt-sub { font-size: .77rem; color: var(--muted); font-weight: 500; }
+
+  /* Token & Working Payment QR */
+  .token { font-size: 1.65rem; font-weight: 800; letter-spacing: 2px; color: var(--accent); line-height: 1.1; }
+  .price { font-size: 1.28rem; font-weight: 700; color: var(--accent); }
+  .qr {
+    background: #fff;
+    padding: 12px;
+    border-radius: var(--radius);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--border);
+  }
+  .qr svg { width: 216px; height: 216px; display: block; }
+  .upi-panel {
+    display: flex;
+    gap: 16px;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px;
+    margin-top: 12px;
+  }
+  .upi-meta { flex: 1; min-width: 210px; display: flex; flex-direction: column; gap: 8px; }
+  .track-steps {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  .track-step {
+    font-size: .78rem;
+    color: var(--muted);
+    padding: 4px 10px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface-subtle);
+  }
+  .track-step.done {
+    color: var(--accent);
+    border-color: var(--accent-border);
+    background: var(--accent-soft);
+    font-weight: 600;
+  }
+  .track-step.fail {
+    color: var(--danger);
+    border-color: #FECACA;
+    background: var(--danger-soft);
+    font-weight: 600;
+  }
+  .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .82rem; }
+
+  /* Compact Subscription */
+  .sub-summary-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+    gap: 10px;
+    margin-top: 12px;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface-subtle);
+  }
+  .sub-field-val { font-size: .95rem; font-weight: 600; color: var(--text); margin-top: 2px; }
+  .plan-card {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px;
+    background: #fff;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .plan-card.active-plan {
+    border: 2px solid var(--accent);
+    background: var(--accent-soft);
+  }
+  .plan-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  .plan-price { font-size: 1.32rem; font-weight: 700; color: var(--text); }
+  .table-wrap { overflow-x: auto; margin-top: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+  table { width: 100%; border-collapse: collapse; font-size: .84rem; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  th { font-size: .72rem; text-transform: uppercase; color: var(--muted); background: var(--surface-subtle); font-weight: 600; }
+  tr:last-child td { border-bottom: 0; }
+
+  .tabs { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  .hidden { display: none !important; }
+  .toast {
+    position: fixed;
+    bottom: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--text);
+    color: #fff;
+    padding: 9px 16px;
+    border-radius: var(--radius-sm);
+    font-size: .86rem;
+    font-weight: 600;
+    opacity: 0;
+    transition: opacity .2s;
+    pointer-events: none;
+    z-index: 40;
+  }
+  .toast.show { opacity: 1; }
+  .print-only-header { display: none; margin-bottom: 12px; border-bottom: 2px solid var(--border); padding-bottom: 8px; }
+
+  @media (max-width: 1099px) {
+    .kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  }
+  @media (max-width: 900px) {
+    .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .sub-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 640px) {
+    header { padding: 0 14px; }
+    .header-inner { padding: 8px 0; }
+    main { padding: 12px 10px 30px; }
+    .card { padding: 14px; }
+    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .kpi { padding: 9px 10px; min-height: 70px; }
+    .kpi-val { font-size: 1.08rem; }
+    .kpi-val-status { font-size: .96rem; }
+    .grid-2 { grid-template-columns: 1fr; }
+    .qr svg { width: 192px; height: 192px; }
+    .token { font-size: 1.4rem; }
+    .printer-select-inline { width: 100%; }
+    .checkout-total-bar { flex-direction: column; align-items: stretch; }
+    #submitBtn { width: 100%; }
+  }
+  @media (max-width: 359px) {
+    .kpi-grid { grid-template-columns: 1fr; }
+  }
+  @media print {
+    body { background: #fff; }
+    header, .no-print, #ownerNav, #auth, #customer, #completeShop, #loadingView,
+    [data-owner-panel="orders"], [data-owner-panel="print-settings"],
+    [data-owner-panel="subscription"], [data-owner-panel="shop-settings"],
+    #printerStatusCard, #printQueueCard, #toast { display: none !important; }
+    #owner, [data-owner-panel="dashboard"] { display: block !important; }
+    #analyticsSection { border: 0; padding: 0; }
+    .print-only-header { display: block !important; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="header-inner">
+    <a class="brand" href="/">
+      <span class="brand-mark" aria-hidden="true">FP</span>
+      <span>FastPrint</span>
+    </a>
+    <div class="header-right-group">
+      <a class="btn sm ghost" id="downloadAndroidBtn" href="/downloads/fastprint-android.apk" download title="FastPrint Android App v2.0.0 Debug Build">Download Android App</a>
+      <div id="headerRight" class="row"></div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <!-- LOADING / STATUS VIEW -->
+  <section id="loadingView" class="view card">
+    <h2>Loading FastPrint…</h2>
+    <p class="muted" id="loadingStatus">Connecting to FastPrint services…</p>
+  </section>
+
+  <!-- CUSTOMER ORDER FLOW (?shop=SHOP_ID) -->
+  <section id="customer" class="view hidden">
+    <div class="card">
+      <div class="row">
+        <div>
+          <h1 id="cShopName">Loading shop…</h1>
+          <p class="muted" id="cShopInfo"></p>
+        </div>
+        <span class="pill ok hidden" id="cActivePill">Accepting Orders</span>
+      </div>
+      <div id="cRates" class="actions" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card" id="uploadCard">
+      <h2>1. Print Settings</h2>
+      <p class="muted small">Upload PDF, Word documents, or photos (up to 3 files, max 20 MB each), then choose your print options.</p>
+      <label class="drop" id="dropZone" tabindex="0" aria-label="Upload documents to print">
+        <div style="font-size:1.05rem"><strong>Tap or drop documents here</strong></div>
+        <div class="muted small" style="margin-top:4px">PDF, DOC, DOCX, JPG, PNG · Max 20 MB each · Up to 3 files</div>
+        <input type="file" id="fileInput" multiple accept=".pdf,.doc,.docx,.jpg,.jpeg,.png">
+      </label>
+      <p class="err" id="fileErr" role="alert"></p>
+      <div id="cartList"></div>
+    </div>
+
+    <div class="card hidden" id="checkoutCard">
+      <h2>2. Price Summary &amp; Payment</h2>
+      <div class="breakdown-box" id="cPriceBreakdown"></div>
+
+      <div class="pay-options" role="radiogroup" aria-label="Payment method">
+        <label class="pay-opt">
+          <input type="radio" name="pay" value="UPI" checked>
+          <div>
+            <div><strong>UPI QR Payment</strong></div>
+            <div class="pay-opt-sub">Scan shop UPI QR or pay via GPay, PhonePe, Paytm after submitting your order</div>
+          </div>
+        </label>
+        <label class="pay-opt">
+          <input type="radio" name="pay" value="Cash">
+          <div>
+            <div><strong>Cash at Counter</strong></div>
+            <div class="pay-opt-sub">Pay cash at the counter when collecting your printed documents</div>
+          </div>
+        </label>
+      </div>
+      <p class="muted small" id="paySelectionHint" style="margin:8px 0 0">A scannable UPI QR code will appear immediately after you submit your order.</p>
+
+      <div class="customer-details-box">
+        <h3>3. Customer Details</h3>
+        <div class="grid-2" style="margin-top:8px;align-items:start">
+          <label><span class="label-row">Customer Name <span class="req-mark" aria-hidden="true">*</span></span>
+            <input id="cName" maxlength="80" autocomplete="name" placeholder="Enter your full name" required aria-required="true" aria-describedby="cNameErr">
+            <span class="field-err" id="cNameErr" role="alert"></span>
+          </label>
+          <label><span class="label-row">Mobile Number <span class="muted small" style="font-weight:500">(Optional)</span></span>
+            <input id="cPhone" type="tel" inputmode="tel" autocomplete="tel-national" maxlength="16" placeholder="Enter your 10-digit mobile number" aria-describedby="cPhoneErr">
+            <span class="field-err" id="cPhoneErr" role="alert"></span>
+          </label>
+        </div>
+      </div>
+
+      <div class="checkout-total-bar">
+        <div>
+          <div class="muted small">Final Amount</div>
+          <div class="price num" id="cTotal" style="font-size:1.45rem">₹0.00</div>
+        </div>
+        <div class="actions">
+          <button class="btn btn-lg" id="submitBtn" type="button" disabled>Submit Order</button>
+        </div>
+      </div>
+      <p class="err" id="cErr" role="alert"></p>
+    </div>
+
+    <div class="card hidden" id="tokenCard">
+      <div class="row">
+        <div>
+          <div class="muted small">Order Token</div>
+          <div class="token" id="tokenOut">----</div>
+        </div>
+        <div class="actions">
+          <span class="pill" id="tokenTrackingPill">Order Status: Received</span>
+          <button class="btn sm ghost" id="cancelTokenBtn" type="button">New Order</button>
+        </div>
+      </div>
+      <p class="muted small" style="margin-top:6px">Order ID: <span class="mono" id="orderIdOut"></span> · Show this token at the counter.</p>
+      <div class="track-steps" id="tokenTrackSteps">
+        <span class="track-step done" id="stepSubmitted">1. Order Submitted</span>
+        <span class="track-step" id="stepPayment">2. Payment Pending</span>
+        <span class="track-step" id="stepPrint">3. Print Pending</span>
+      </div>
+      <div id="orderPayStatus" style="margin:10px 0 6px"></div>
+      <div id="payOut" class="muted"></div>
+
+      <div id="upiPayPanel" class="upi-panel hidden">
+        <div id="upiQr" class="qr" aria-label="UPI Payment QR Code"></div>
+        <div class="upi-meta">
+          <div>
+            <div class="kpi-label">Pay to Shop UPI</div>
+            <strong id="upiPayeeName">—</strong>
+            <div class="mono" id="upiPayeeId" style="color:var(--accent);margin-top:2px">—</div>
+          </div>
+          <div class="actions">
+            <div><span class="muted small">Amount:</span> <strong id="upiPayAmount" class="num">₹0.00</strong></div>
+            <div><span class="muted small">Ref:</span> <span class="mono" id="upiPayRef">—</span></div>
+          </div>
+          <div class="actions">
+            <a class="btn sm" id="upiAppLink" href="#">Pay by UPI</a>
+            <button class="btn sm ghost" id="copyCustUpiBtn" type="button">Copy UPI ID</button>
+            <button class="btn sm ghost" id="dlCustUpiQrBtn" type="button">Download QR</button>
+          </div>
+          <div class="actions">
+            <a class="btn sm ghost" id="gpayLink" href="#">Google Pay</a>
+            <a class="btn sm ghost" id="phonepeLink" href="#">PhonePe</a>
+            <a class="btn sm ghost" id="paytmLink" href="#">Paytm</a>
+          </div>
+          <p class="muted small" style="margin:0">Scan from any UPI app or tap <strong>Download QR</strong> to pay from Gallery. Payment updates after the shop owner confirms receipt.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SHOP OWNER AUTH + COMPETITION PRESENTATION LANDING -->
+  <section id="auth" class="view hidden">
+    <div class="landing-grid">
+      <div class="card" style="margin-bottom:0">
+        <span class="hero-badge">FinTech + PrintTech SaaS Platform</span>
+        <h1 class="hero-title">QR Print Ordering, Verified Payments &amp; Automated Print Queues</h1>
+        <p class="muted" style="margin:0 0 12px">Built for local Indian print shops: customers scan a shop QR to upload documents with transparent single/double-sided sheet pricing and pay via shop UPI QR or cash, while shop owners get an automated Windows Print Agent and real-time verified revenue ledger.</p>
+        <div class="actions" style="margin-bottom:14px">
+          <button class="btn" id="openDemoBtn" type="button">Launch Interactive Demo</button>
+          <button class="btn ghost" id="jumpShowcaseBtn" type="button">View Platform Architecture</button>
+        </div>
+        <div class="showcase-grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin-top:8px">
+          <div class="showcase-item">
+            <h3>Problem</h3>
+            <p>Shops juggle WhatsApp files, manual page counting, unverified payment screenshots, and idle print queues.</p>
+          </div>
+          <div class="showcase-item">
+            <h3>Solution</h3>
+            <p>Direct QR ordering, strict page/sheet pricing rules, private file cleanup after print, and verified IST ledgers.</p>
+          </div>
+          <div class="showcase-item">
+            <h3>Revenue Model</h3>
+            <p>SaaS plans (Weekly ₹49, Monthly ₹149, Yearly ₹999) verified server-side via Razorpay with 30-day shop trial.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:0">
+        <div class="tabs">
+          <button class="btn sm" id="tLogin" type="button">Owner Login</button>
+          <button class="btn sm ghost" id="tSignup" type="button">Register Shop</button>
+        </div>
+        <form id="loginForm" class="grid" style="grid-template-columns:1fr">
+          <label>Email <input name="email" type="email" autocomplete="email" required></label>
+          <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+          <div class="row" style="margin-top:6px">
+            <button class="btn" id="loginBtn" type="submit">Log in</button>
+            <button class="btn sm ghost" id="forgotBtn" type="button">Reset password</button>
+          </div>
+        </form>
+        <form id="signupForm" class="grid hidden">
+          <label>Shop name <input name="shop_name" maxlength="100" required></label>
+          <label>Owner name <input name="owner_name" maxlength="100" required></label>
+          <label>Email <input name="email" type="email" autocomplete="email" required></label>
+          <label>Phone (10 digits) <input name="phone" pattern="[0-9]{10}" maxlength="10" required></label>
+          <label>Address <input name="address" maxlength="250" required></label>
+          <label>City <input name="city" maxlength="80" required></label>
+          <label>UPI ID <input name="upi" maxlength="100" placeholder="name@okicici" required></label>
+          <label>Password (min 6) <input name="password" type="password" autocomplete="new-password" minlength="6" required></label>
+          <div style="grid-column:1/-1;margin-top:6px"><button class="btn" id="signupBtn" type="submit">Create Shop (30-Day Trial)</button></div>
+        </form>
+        <p class="err" id="authErr" role="alert"></p>
+      </div>
+    </div>
+
+    <div class="card showcase-section" id="platformOverview">
+      <div class="row">
+        <div>
+          <h2>Platform Architecture &amp; Innovation Blueprint</h2>
+          <p class="muted small" style="margin:0">Actual FastPrint stack · Multi-tenant per-shop isolation · Zero fabricated production stats</p>
+        </div>
+        <button class="btn sm ghost" id="openDemoFromOverviewBtn" type="button">Try Live Sandbox Demo</button>
+      </div>
+
+      <div class="arch-box">
+        <svg viewBox="0 0 820 130" width="100%" height="130" role="img" aria-label="FastPrint System Architecture Diagram" style="display:block;min-width:640px">
+          <rect x="10" y="20" width="165" height="84" rx="8" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.5"/>
+          <text x="92" y="45" text-anchor="middle" font-size="11" font-weight="700" fill="#0F172A">Customer QR Web App</text>
+          <text x="92" y="63" text-anchor="middle" font-size="9.5" fill="#64748B">https://fast-print-shop.web.app</text>
+          <text x="92" y="79" text-anchor="middle" font-size="9.5" fill="#64748B">UPI QR &amp; Cash + Print Options</text>
+
+          <line x1="175" y1="62" x2="215" y2="62" stroke="#2563EB" stroke-width="1.5"/>
+          <polygon points="215,58 223,62 215,66" fill="#2563EB"/>
+
+          <rect x="223" y="20" width="175" height="84" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1.5"/>
+          <text x="310" y="45" text-anchor="middle" font-size="11" font-weight="700" fill="#0F172A">Firebase Auth &amp; Firestore</text>
+          <text x="310" y="63" text-anchor="middle" font-size="9.5" fill="#64748B">Strict Rules + Price Verification</text>
+          <text x="310" y="79" text-anchor="middle" font-size="9.5" fill="#64748B">Multi-Tenant shops &amp; orders</text>
+
+          <line x1="398" y1="45" x2="438" y2="45" stroke="#2563EB" stroke-width="1.5"/>
+          <polygon points="438,41 446,45 438,49" fill="#2563EB"/>
+          <line x1="398" y1="79" x2="438" y2="79" stroke="#2563EB" stroke-width="1.5"/>
+          <polygon points="438,75 446,79 438,83" fill="#2563EB"/>
+
+          <rect x="446" y="10" width="175" height="54" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1.5"/>
+          <text x="533" y="32" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0F172A">Supabase Edge &amp; Storage</text>
+          <text x="533" y="48" text-anchor="middle" font-size="9" fill="#64748B">Private Bucket + Auto File Delete</text>
+
+          <rect x="446" y="70" width="175" height="54" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1.5"/>
+          <text x="533" y="92" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0F172A">Razorpay Server Verify</text>
+          <text x="533" y="108" text-anchor="middle" font-size="9" fill="#64748B">HMAC-SHA256 + API + Webhook</text>
+
+          <line x1="621" y1="62" x2="655" y2="62" stroke="#2563EB" stroke-width="1.5"/>
+          <polygon points="655,58 663,62 655,66" fill="#2563EB"/>
+
+          <rect x="663" y="20" width="147" height="84" rx="8" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1.5"/>
+          <text x="736" y="45" text-anchor="middle" font-size="11" font-weight="700" fill="#0F172A">Windows Print Agent</text>
+          <text x="736" y="63" text-anchor="middle" font-size="9.5" fill="#64748B">Auto Queue + Idempotent Jobs</text>
+          <text x="736" y="79" text-anchor="middle" font-size="9.5" fill="#64748B">Admin SDK Status &amp; Cleanup</text>
+        </svg>
+      </div>
+
+      <div class="showcase-grid">
+        <div class="showcase-item">
+          <h3>8 Differentiating Innovations</h3>
+          <p>1. Zero-login customer QR ordering · 2. Server-validated pricing · 3. Dual-layer UPI/Cash confirmation · 4. Auto Print Agent queue · 5. Post-print file deletion · 6. IST financial ledger · 7. Smart printer status telemetry · 8. Multi-shop SaaS isolation.</p>
+        </div>
+        <div class="showcase-item">
+          <h3>Security &amp; Compliance</h3>
+          <p>Firestore rules enforce authoritative page/sheet totals and block unsigned client writes. Supabase Storage stays private (20 MB limit, signed URLs). Razorpay verifies HMAC-SHA256 signatures and payment status server-side.</p>
+        </div>
+        <div class="showcase-item">
+          <h3>Scalability &amp; Business Model</h3>
+          <p>Every shop isolates configuration, printers, rates, and orders by UID under Firebase Spark + Supabase Free architecture. Subscription plans (Weekly ₹49, Monthly ₹149, Yearly ₹999) unlock repeatable SaaS unit economics.</p>
+        </div>
+        <div class="showcase-item">
+          <h3>Future Scope &amp; Impact</h3>
+          <p>Reduces campus &amp; MSME counter queues by 3–5x, protects student document privacy via post-print deletion, eliminates calculation leakage, and supports multi-branch franchise analytics.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- INTERACTIVE COMPETITION DEMO SANDBOX (?demo=1 or Launch Demo) -->
+  <section id="demoView" class="view hidden">
+    <div class="demo-banner">
+      <span>DEMO SANDBOX · Sample Data Only — Does Not Modify Live Firestore Data or Process Real Payments</span>
+      <button class="btn sm ghost" id="exitDemoBtn" type="button">Back to Sign In</button>
+    </div>
+    <div class="card">
+      <div class="row">
+        <div>
+          <h2>Interactive FinTech &amp; PrintTech Product Demo</h2>
+          <p class="muted small" style="margin:0">Explore live pricing math, scannable UPI QR encoding, IST revenue ledgers, and verification architecture.</p>
+        </div>
+        <div class="tabs" style="margin:0" id="demoTabs">
+          <button class="btn sm" type="button" data-demo-tab="customer">Customer Ordering</button>
+          <button class="btn sm ghost" type="button" data-demo-tab="owner">Owner Financial Dashboard</button>
+          <button class="btn sm ghost" type="button" data-demo-tab="security">Security &amp; Architecture</button>
+        </div>
+      </div>
+      <div id="demoContent" style="margin-top:14px"></div>
+    </div>
+  </section>
+
+  <!-- PLATFORM ADMIN EXPERIENCE (Strictly Hidden Unless Admin Claim Verified) -->
+  <section id="adminView" class="view hidden">
+    <div class="card">
+      <div class="row">
+        <div>
+          <span class="hero-badge">Platform Admin</span>
+          <h1 style="margin-top:6px">FastPrint Multi-Tenant SaaS Control</h1>
+          <p class="muted small" style="margin:0">Restricted platform governance view for authorized administrators.</p>
+        </div>
+        <button class="btn sm ghost" id="adminBackBtn" type="button">Back to Shop View</button>
+      </div>
+      <div class="showcase-grid" id="adminSummaryGrid" style="margin-top:14px"></div>
+    </div>
+  </section>
+
+  <!-- COMPLETE PROFILE -->
+  <section id="completeShop" class="view hidden">
+    <div class="card" style="max-width:520px;margin:20px auto">
+      <h2>Complete Shop Profile</h2>
+      <p class="muted">Finish setting up your shop details to activate your 30-day free trial.</p>
+      <form id="completeShopForm" class="grid">
+        <label>Shop name <input name="shop_name" maxlength="100" required></label>
+        <label>Owner name <input name="owner_name" maxlength="100" required></label>
+        <label>Phone (10 digits) <input name="phone" pattern="[0-9]{10}" maxlength="10" required></label>
+        <label>Address <input name="address" maxlength="250" required></label>
+        <label>City <input name="city" maxlength="80" required></label>
+        <label>UPI ID <input name="upi" maxlength="100" placeholder="name@okicici" required></label>
+        <div style="grid-column:1/-1"><button class="btn" id="completeShopBtn" type="submit">Activate Shop</button></div>
+      </form>
+      <p class="err" id="completeShopErr" role="alert"></p>
+    </div>
+  </section>
+
+  <!-- OWNER SAAS APPLICATION -->
+  <section id="owner" class="view hidden">
+    <div class="card shop-profile-card no-print">
+      <div class="row" style="align-items:flex-start">
+        <div style="flex:1;min-width:220px">
+          <h1 class="shop-profile-title" id="oShopName">Loading shop…</h1>
+          <div class="profile-meta" id="oSub"></div>
+        </div>
+        <div class="actions" id="oBadges"></div>
+      </div>
+    </div>
+
+    <!-- OWNER 5-TAB NAVIGATION -->
+    <nav class="owner-nav no-print" id="ownerNav" role="tablist" aria-label="Owner dashboard navigation">
+      <button class="nav-tab active" type="button" role="tab" aria-selected="true" data-owner-tab="dashboard">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+        <span>Dashboard</span>
+      </button>
+      <button class="nav-tab" type="button" role="tab" aria-selected="false" data-owner-tab="orders">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/></svg>
+        <span>Orders</span>
+        <span class="nav-badge hidden" id="navOrdersBadge">0</span>
+      </button>
+      <button class="nav-tab" type="button" role="tab" aria-selected="false" data-owner-tab="print-settings">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+        <span>Print Settings</span>
+      </button>
+      <button class="nav-tab" type="button" role="tab" aria-selected="false" data-owner-tab="subscription">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+        <span>Subscription</span>
+      </button>
+      <button class="nav-tab" type="button" role="tab" aria-selected="false" data-owner-tab="shop-settings">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span>Shop Settings</span>
+      </button>
+    </nav>
+
+    <!-- 1. DASHBOARD -->
+    <div data-owner-panel="dashboard">
+      <div class="printer-bar" id="printerStatusCard">
+        <div class="printer-bar-info">
+          <span class="printer-bar-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+          </span>
+          <div style="min-width:0">
+            <div style="font-weight:700;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <span>Printer: <span id="pStatusName">Not selected</span></span>
+              <span id="pStatusBadge" class="pill warn">Not Connected</span>
+            </div>
+            <div class="muted small" style="margin-top:3px">
+              Windows Default: <strong id="pDefaultName" style="color:var(--text)">—</strong> · Last connected: <strong id="pLastSeen" style="color:var(--text)">—</strong>
+            </div>
+            <div class="muted small" id="pOfflineNote" style="margin-top:3px"></div>
+          </div>
+        </div>
+        <div class="actions">
+          <select id="dashPrinterSelect" class="printer-select-inline" aria-label="Select active printer"><option value="">Select Printer Output</option><option value="Save as PDF">Save as PDF</option></select>
+        </div>
+      </div>
+
+      <div class="card" id="analyticsSection">
+        <div class="print-only-header">
+          <h2 id="printReportTitle">FastPrint Business Summary</h2>
+          <div class="muted" id="printReportMeta"></div>
+        </div>
+        <div class="row no-print">
+          <div>
+            <h2>Business Summary &amp; Financial Ledger</h2>
+            <p class="muted small" style="margin:0"><span id="analyticsRangeLabel">Asia/Kolkata (IST)</span> · Verified collected payments only.</p>
+          </div>
+          <div class="actions">
+            <button class="btn sm ghost" id="refreshTotalsBtn" type="button">Refresh Totals</button>
+            <button class="btn sm ghost" id="exportCsvBtn" type="button">Download CSV</button>
+            <button class="btn sm ghost" id="printReportBtn" type="button">Print Summary</button>
+          </div>
+        </div>
+
+        <div class="filter-pills no-print" id="finFilterBar" role="group" aria-label="Financial date filter">
+          <button class="filter-pill active" type="button" data-fin-filter="today">Today</button>
+          <button class="filter-pill" type="button" data-fin-filter="yesterday">Yesterday</button>
+          <button class="filter-pill" type="button" data-fin-filter="week">This Week</button>
+          <button class="filter-pill" type="button" data-fin-filter="month">This Month</button>
+          <button class="filter-pill" type="button" data-fin-filter="year">This Year</button>
+          <button class="filter-pill" type="button" data-fin-filter="custom">Custom</button>
+        </div>
+        <div class="grid hidden no-print" id="finCustomRangeRow" style="max-width:440px;margin-top:8px">
+          <label>From <input type="date" id="finFrom"></label>
+          <label>To <input type="date" id="finTo"></label>
+        </div>
+
+        <div class="kpi-grid" id="analyticsKpis"></div>
+
+        <div class="bi-row" id="biRow">
+          <div class="bi-box">
+            <div class="row"><h3 style="margin:0">Revenue Trend (Verified IST)</h3><span class="muted small" id="biChartLabel">Daily</span></div>
+            <div id="biRevenueChart" style="margin-top:8px"></div>
+          </div>
+          <div class="bi-box" id="biInsightsBox"></div>
+        </div>
+
+        <div class="no-print" style="margin-top:14px">
+          <div class="row" style="margin-bottom:6px">
+            <h3 style="margin:0">Transaction History</h3>
+            <input id="finSearch" placeholder="Search order / token / ref…" style="max-width:250px;padding:6px 10px;font-size:.82rem">
+          </div>
+          <div id="finLedgerWrap"><p class="muted small" style="margin:4px 0 0">No verified transactions in this period.</p></div>
+        </div>
+      </div>
+
+      <div class="card" id="printQueueCard">
+        <div class="row">
+          <div>
+            <h2>Pending Print Queue</h2>
+            <p class="muted small" id="queueSummary">Checking queue…</p>
+          </div>
+          <div class="actions" id="queueBadges"></div>
+        </div>
+        <div id="printQueueList"><div class="empty-state">No active jobs in the print queue.</div></div>
+      </div>
+    </div>
+
+    <!-- 2. ORDERS -->
+    <div data-owner-panel="orders" class="hidden">
+      <div class="card" id="ordersCard">
+        <div class="row">
+          <div>
+            <h2>Order Management</h2>
+            <p class="muted small" id="ordersCountLabel">Loading orders…</p>
+          </div>
+        </div>
+        <div class="grid" id="ordersFilterBar" style="margin-bottom:12px">
+          <label>Search <input id="oSearch" placeholder="Token, customer, phone, file…"></label>
+          <label>Print Status
+            <select id="oFilterPrint">
+              <option value="all">All print statuses</option>
+              <option value="pending">Pending</option>
+              <option value="printing">Printing</option>
+              <option value="completed">Completed</option>
+              <option value="failed">Failed</option>
+              <option value="retry_pending">Retry Pending</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+          </label>
+          <label>Payment Status
+            <select id="oFilterPayment">
+              <option value="all">All payment statuses</option>
+              <option value="paid">Paid</option>
+              <option value="pending">Pending</option>
+              <option value="failed">Failed</option>
+              <option value="refunded">Refunded</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+          </label>
+          <label>Payment Method
+            <select id="oFilterMethod">
+              <option value="all">All methods</option>
+              <option value="Razorpay">Razorpay</option>
+              <option value="UPI">UPI</option>
+              <option value="Cash">Cash</option>
+            </select>
+          </label>
+        </div>
+        <div id="ordersQueue"><div class="empty-state">No orders yet.</div></div>
+        <div id="ordersPaginationRow" class="row hidden" style="margin-top:14px">
+          <span class="muted small" id="ordersLimitNote"></span>
+          <button class="btn sm ghost" id="loadMoreOrdersBtn" type="button">Load more orders</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. PRINT SETTINGS -->
+    <div data-owner-panel="print-settings" class="hidden">
+      <div class="card" id="printSettingsCard">
+        <div class="row">
+          <div>
+            <h2>Printer &amp; Print Queue Settings</h2>
+            <p class="muted small" style="margin:0">Automatic Windows printer discovery, selection, test print, and queue rules.</p>
+          </div>
+          <div class="actions">
+            <button class="btn sm ghost" id="refreshPrintersBtn" type="button">Refresh Printers</button>
+            <button class="btn sm ghost" id="testPrintBtn" type="button">Test Print</button>
+          </div>
+        </div>
+
+        <div class="sub-summary-grid" style="margin-top:12px">
+          <div>
+            <div class="kpi-label">Printer Status</div>
+            <div class="sub-field-val"><span id="psAgentStatusBadge" class="pill warn">Agent Not Running</span></div>
+            <div class="muted small" id="psAgentMeta" style="margin-top:3px">Waiting for agent heartbeat</div>
+          </div>
+          <div>
+            <div class="kpi-label">Default Printer</div>
+            <div class="sub-field-val" id="psDefaultPrinter">—</div>
+          </div>
+          <div>
+            <div class="kpi-label">Last Heartbeat</div>
+            <div class="sub-field-val" id="psLastConnected">—</div>
+          </div>
+        </div>
+
+        <div class="muted small" style="margin-top:10px">
+          <strong>Detected Printers:</strong> <span id="psDetectedPrinters">Waiting for Print Agent heartbeat…</span>
+        </div>
+        <div id="psPdfFolderRow" class="muted small hidden" style="margin-top:4px">
+          <strong>PDF Output Folder:</strong> <code id="psPdfFolderPath"></code>
+        </div>
+        <div id="psAgentError" class="err hidden" role="alert" style="margin-top:6px"></div>
+        <div id="psAgentNotice" class="notice hidden" style="margin-top:10px"></div>
+
+        <div class="notice" style="margin-top:12px">
+          <div class="row" style="align-items:center">
+            <div>
+              <strong>Connect a Windows PC</strong>
+              <div class="muted small" style="margin-top:3px">Download the Print Agent, generate a one-time pairing code, then run the installer on the shop computer.</div>
+            </div>
+            <div class="actions">
+              <a class="btn sm ghost" id="downloadAgentBtn" href="/downloads/fastprint-print-agent.zip" download>Download Print Agent</a>
+              <button class="btn sm" id="generatePairCodeBtn" type="button">Generate Pairing Code</button>
+            </div>
+          </div>
+          <div id="pairCodeErr" class="err hidden" role="alert" style="margin-top:8px"></div>
+          <div id="pairCodeDisplay" class="row hidden" style="margin-top:8px;align-items:center">
+            <div><strong class="mono" id="pairCodeValue"></strong> <span class="muted small" id="pairCodeExpiry"></span></div>
+            <button class="btn sm ghost" id="copyPairCodeBtn" type="button">Copy Code</button>
+          </div>
+          <div class="muted small" style="margin-top:12px"><strong>Paired Windows computers</strong></div>
+          <div id="agentDevicesList" style="margin-top:6px"><span class="muted small">Sign in as the shop owner to load paired computers.</span></div>
+        </div>
+
+        <div class="grid" style="margin-top:12px">
+          <label>Printer Output
+            <select id="sPrinter">
+              <option value="">Select Printer Output</option>
+              <option value="Save as PDF">Save as PDF</option>
+            </select>
+          </label>
+          <label>Auto-print paid orders
+            <select id="sAuto"><option value="on">On</option><option value="off">Off</option></select>
+          </label>
+          <label>Allow Auto-Print Cash Orders Before Payment
+            <select id="sAllowCashAuto"><option value="off">Off (Require confirmation first)</option><option value="on">On (Print cash orders before collection)</option></select>
+          </label>
+          <label>Uploaded File Retention After Print
+            <select id="sRetention"><option value="immediate" selected>Delete immediately after successful print (Recommended)</option></select>
+          </label>
+        </div>
+
+        <label class="muted small" style="display:inline-flex;align-items:center;gap:8px;margin-top:10px;flex-direction:row;font-weight:500;cursor:pointer">
+          <input type="checkbox" id="sIncludeVirtual" style="width:auto">
+          <span>Show virtual printers (Microsoft Print to PDF, OneNote, XPS)</span>
+        </label>
+
+        <div class="row" style="margin-top:14px">
+          <span class="muted small" id="printerHint"></span>
+          <button class="btn" id="savePrintSettingsBtn" type="button">Save Selected Printer</button>
+        </div>
+        <div id="testPrintStatusMsg" class="muted small" style="margin-top:6px" role="status"></div>
+        <div id="printSettingsMsg" class="success-msg"></div>
+        <div id="printSettingsErr" class="err" role="alert"></div>
+
+        <div id="psQueueSummary" style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border)">
+          <div class="kpi-label" style="margin-bottom:6px">Print Queue Summary</div>
+          <div class="sub-summary-grid" style="margin-top:0">
+            <div><div class="kpi-label">Pending</div><div class="sub-field-val num" id="psQPending">0</div></div>
+            <div><div class="kpi-label">Printing</div><div class="sub-field-val num" id="psQPrinting">0</div></div>
+            <div><div class="kpi-label">Completed</div><div class="sub-field-val num" id="psQCompleted">0</div></div>
+            <div><div class="kpi-label">Failed</div><div class="sub-field-val num" id="psQFailed">0</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. SUBSCRIPTION -->
+    <div data-owner-panel="subscription" class="hidden">
+      <div class="card" id="subscriptionCard">
+        <div class="row">
+          <div>
+            <h2>Subscription &amp; Billing</h2>
+            <p class="muted small" id="subSummaryNote" style="margin:0">Current plan and validity details.</p>
+          </div>
+          <div class="actions">
+            <span id="subStatusBadge"></span>
+            <button class="btn sm" id="togglePlansBtn" type="button">View Plans / Upgrade Plan</button>
+          </div>
+        </div>
+
+        <div class="sub-summary-grid" id="subSummaryGrid">
+          <div>
+            <div class="kpi-label">Current Plan</div>
+            <div class="sub-field-val" id="subPlanName">Free Trial</div>
+          </div>
+          <div>
+            <div class="kpi-label">Price</div>
+            <div class="sub-field-val" id="subPlanPrice">₹0</div>
+          </div>
+          <div>
+            <div class="kpi-label">Validity</div>
+            <div class="sub-field-val" id="subPlanValidity">30 days</div>
+          </div>
+          <div>
+            <div class="kpi-label">Expiry Date</div>
+            <div class="sub-field-val" id="subExpiryDate">—</div>
+          </div>
+          <div>
+            <div class="kpi-label">Remaining Days</div>
+            <div class="sub-field-val" id="subDaysLeft">—</div>
+          </div>
+          <div>
+            <div class="kpi-label">Current Status</div>
+            <div class="sub-field-val" id="subStatusText">Active</div>
+          </div>
+        </div>
+
+        <div id="subPlansSection" class="hidden" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border)">
+          <h3>Choose a Plan</h3>
+          <div class="grid" id="subPlanCards">
+            <div class="plan-card" data-plan="weekly">
+              <div>
+                <div class="plan-card-head">
+                  <strong>Weekly</strong>
+                  <span id="planBadgeWeekly"></span>
+                </div>
+                <div class="plan-price">₹49</div>
+                <p class="muted small" style="margin:2px 0 0">7 days</p>
+              </div>
+              <button class="btn sm" id="reqWeeklyBtn" type="button">Purchase</button>
+            </div>
+            <div class="plan-card" data-plan="monthly">
+              <div>
+                <div class="plan-card-head">
+                  <strong>Monthly</strong>
+                  <span id="planBadgeMonthly"></span>
+                </div>
+                <div class="plan-price">₹149</div>
+                <p class="muted small" style="margin:2px 0 0">28 days</p>
+              </div>
+              <button class="btn sm" id="reqMonthlyBtn" type="button">Purchase</button>
+            </div>
+            <div class="plan-card" data-plan="yearly">
+              <div>
+                <div class="plan-card-head">
+                  <strong>Yearly</strong>
+                  <span id="planBadgeYearly"></span>
+                </div>
+                <div class="plan-price">₹999</div>
+                <p class="muted small" style="margin:2px 0 0">365 days</p>
+              </div>
+              <button class="btn sm" id="reqYearlyBtn" type="button">Purchase</button>
+            </div>
+          </div>
+          <p class="muted small" style="margin:8px 0 0">Supports UPI, GPay, PhonePe, Cards &amp; Netbanking via server-verified Razorpay Checkout. Renewals extend from active expiry.</p>
+        </div>
+
+        <div id="subPayStatus" style="margin-top:10px"></div>
+        <p id="subPayErr" class="err" role="alert"></p>
+
+        <div id="subHistorySection" style="margin-top:16px">
+          <h3>Payment History</h3>
+          <div id="subHistoryWrap"><p class="muted small" style="margin:4px 0 0">No payments yet.</p></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5. SHOP SETTINGS -->
+    <div data-owner-panel="shop-settings" class="hidden">
+      <div class="card" id="settingsCard">
+        <h2>Shop Profile &amp; UPI Settings</h2>
+        <p class="muted small">Customers see these details and pay to your saved UPI ID when scanning your QR code.</p>
+        <div class="grid">
+          <label>Shop name <input id="sName" maxlength="100"></label>
+          <label>Owner name <input id="sOwner" maxlength="100"></label>
+          <label>Phone (10 digits) <input id="sPhone" maxlength="10"></label>
+          <label>Address <input id="sAddress" maxlength="250"></label>
+          <label>City <input id="sCity" maxlength="80"></label>
+          <label>UPI ID (for Customer QR) <input id="sUpi" maxlength="100" placeholder="name@okicici"></label>
+        </div>
+        <div class="row" style="margin-top:14px">
+          <span id="shopSettingsMsg" class="success-msg" style="margin:0"></span>
+          <button class="btn" id="saveSettingsBtn" type="button">Save Shop Settings</button>
+        </div>
+      </div>
+
+      <div class="card" id="printPricingCard">
+        <div class="row">
+          <div>
+            <h2>Double-Sided &amp; Print Pricing</h2>
+            <p class="muted small" style="margin:0">Set single-sided per-page rates and double-sided per-sheet rates.</p>
+          </div>
+          <button class="btn sm ghost" id="useDefaultSheetRatesBtn" type="button">Load Default Rates (₹2/₹3 · ₹10/₹15)</button>
+        </div>
+
+        <div class="callout">
+          <strong>Page vs Sheet Pricing:</strong> Double-sided printing prints <strong>2 pages per physical sheet</strong> (odd final page bills at single-sided rate).
+        </div>
+        <div class="notice hidden" id="legacyRatesNote">
+          Legacy pricing active: double-sided currently discounts 15% per page. Enter Double-sided per-sheet rates below and save to switch to sheet pricing.
+        </div>
+
+        <div class="grid-2" style="margin-top:12px">
+          <div class="breakdown-box" style="margin-top:0">
+            <h3>Black &amp; White</h3>
+            <div class="grid">
+              <label>Single-sided (₹ / page) <input id="rBW" type="number" min="0" max="10000" step="0.5"></label>
+              <label>Double-sided (₹ / sheet) <input id="rBWDouble" type="number" min="0" max="10000" step="0.5" placeholder="e.g. 3"></label>
+            </div>
+          </div>
+          <div class="breakdown-box" style="margin-top:0">
+            <h3>Color</h3>
+            <div class="grid">
+              <label>Single-sided (₹ / page) <input id="rColor" type="number" min="0" max="10000" step="0.5"></label>
+              <label>Double-sided (₹ / sheet) <input id="rColorDouble" type="number" min="0" max="10000" step="0.5" placeholder="e.g. 15"></label>
+            </div>
+          </div>
+        </div>
+
+        <div class="breakdown-box">
+          <h3>Additional Services</h3>
+          <div class="grid">
+            <label>Spiral binding (₹ / copy) <input id="rSpiral" type="number" min="0" max="10000" step="1"></label>
+            <label>Stapling (₹ / copy) <input id="rStaple" type="number" min="0" max="10000" step="1"></label>
+            <label>Express printing (₹ / file) <input id="rExpress" type="number" min="0" max="10000" step="1"></label>
+          </div>
+        </div>
+
+        <p class="muted small" id="ratesCalcPreview" style="margin-top:8px"></p>
+        <div class="row" style="margin-top:12px">
+          <span id="printPricingMsg" class="success-msg" style="margin:0"></span>
+          <button class="btn" id="savePricingBtn" type="button">Save Print Pricing</button>
+        </div>
+      </div>
+
+      <div class="card" id="qrCard">
+        <h2>Customer Order QR Code</h2>
+        <p class="muted small">Display this QR at your counter so customers can upload and pay directly.</p>
+        <div class="row" style="align-items:flex-start;margin-top:12px">
+          <div class="qr" id="qrBox"></div>
+          <div style="flex:1;min-width:220px">
+            <label>Shop Ordering Link <input id="qrLink" readonly></label>
+            <div class="actions" style="margin-top:12px">
+              <a class="btn sm ghost" id="qrOpenLink" href="#" target="_blank" rel="noopener">Open Ordering Link</a>
+              <button class="btn sm ghost" id="copyQrBtn" type="button">Copy Shop Link</button>
+              <button class="btn sm" id="dlQrBtn" type="button">Download Shop QR (PNG)</button>
+            </div>
+            <p class="muted small" style="margin:8px 0 0">Always encodes <span class="mono">https://fast-print-shop.web.app/?shop=SHOP_ID</span> cleanly for mobile scanners.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script type="module" src="/app.js?v=20261225e"></script>
+<script defer src="/mobile-bridge.js?v=20261225e"></script>
+</body>
+</html>

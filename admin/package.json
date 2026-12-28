@@ -1,0 +1,13 @@
+{
+  "name": "fastprint-admin",
+  "version": "1.0.0",
+  "description": "Trusted administrative scripts for FastPrint subscription and shop management",
+  "private": true,
+  "scripts": {
+    "activate-plan": "node activate-plan.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "firebase-admin": "^13.0.2"
+  }
+}
