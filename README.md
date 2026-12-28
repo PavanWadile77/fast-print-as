@@ -1,188 +1,264 @@
+<!-- FastPrint | Project documentation -->
+
+<div align="center">
+
 # FastPrint
 
-FastPrint is a multi-shop SaaS document printing and order-management platform built with **Firebase**, **Supabase**, **Razorpay**, **Capacitor (Android)**, and a local **Windows Print Agent**.
+### Print smarter. Order faster. Manage better.
 
-Live Web Application: [https://fast-print-shop.web.app](https://fast-print-shop.web.app)
+**A digital printing platform connecting customers with local print shops.**
 
----
+[Live Platform](https://fast-print-shop.web.app/) · [Source Code](https://github.com/PavanWadile77/fast-print-as) · [Developer](https://github.com/PavanWadile77)
 
-## Key Features
+<br/>
 
-### Customer Ordering (`/?shop=<SHOP_ID>`)
-- **No customer login required:** Customers scan a shop's QR code to open the shop storefront with real-time per-page pricing.
-- **Document Upload:** Supports `.pdf`, `.doc`, `.docx`, `.jpg`, `.jpeg`, and `.png` up to 20 MB per file stored in a private Supabase Storage bucket (`print-files`) via short-lived signed URLs.
-- **Print Configuration & Instant Pricing:** Copies, B&W / Color, single-sided / double-sided rates, orientation, and custom page ranges verified server-side against Firestore rules.
-- **Validated Customer Details:** Required customer name and optional 10-digit Indian mobile number, plus clear validation feedback.
-- **Payments & Tracking:** Supports scannable shop UPI QR payment (`upi://pay`) and Cash at Counter, with real-time order token status updates (`Pending` -> `Printing` -> `Completed` / `Failed`).
+[![Total Repository Views](https://hits.sh/github.com/PavanWadile77/fast-print-as.svg?style=for-the-badge&label=TOTAL%20VIEWS&color=2563eb)](https://hits.sh/github.com/PavanWadile77/fast-print-as/)
+[![Today's Views](https://hits.sh/github.com/PavanWadile77/fast-print-as.svg?view=today-total&style=for-the-badge&label=TODAY%27S%20VIEWS&color=0f766e)](https://hits.sh/github.com/PavanWadile77/fast-print-as/)
 
-### Shop Owner Dashboard & FinTech Ledger
-- **Live Business Summary Cards:** Real-time Firestore-backed metrics for Today's Orders, Pending Print Jobs, Completed Prints, Today's Income, Weekly Income, Monthly Income, Yearly Income, Printer Status, and Subscription & Expiry.
-- **IST Financial Reporting & Ledger:** Accurate Indian Standard Time (`Asia/Kolkata`) analytics distinguishing Cash, UPI, and Razorpay verified income, daily breakdown charts, and CSV export (`analytics.js`).
-- **Automated Print Queue & Privacy Cleanup:** Physical printer execution and `Save as PDF` workflow with immediate post-completion cleanup of uploaded documents (`Delete immediately after successful print`).
-- **Owner Subscriptions (Razorpay):** Weekly (`₹49` / 7 days), Monthly (`₹149` / 28 days), and Yearly (`₹999` / 365 days) plans activated only after HMAC-SHA256 signature + Razorpay API payment verification inside the `razorpay-payment` Edge Function.
+<br/>
 
-### Multi-Shop Windows Print Agent (`print-agent/` & `installer/`)
-- **One-Click GUI Installer (`FastPrint-Print-Agent-Setup.exe`):** Branded Windows 10/11 64-bit setup wizard and Control Center (`installer/FastPrintAgentApp.cs`) requiring no administrator rights (`%LOCALAPPDATA%\FastPrint\PrintAgent`) and no `winget` dependency (SHA-256 verified official Node.js 22 LTS fallback included).
-- **Device Pairing Gateway Mode:** Shop owners generate a one-time pairing code in **Print Settings** (`agent-gateway` Edge Function) to connect a Windows PC cleanly with `.device.json` short-lived refreshable shop tokens — no Firebase Admin service-account files needed on shop PCs.
-- **Automatic Windows Printer Discovery:** Polls installed USB, Wi-Fi, and network printers (`Get-Printer` / `Win32_Printer`), detects driver/port/connection type/offline/default status without misclassifying by name alone, and supports virtual printers optionally.
-- **Background Service & Controls:** Built-in single-instance process guard (`.agent.pid.json`), live status telemetry (`.agent-status.json`), Start / Stop / Restart controls, system tray background mode, and Test Print diagnostics.
-- **Clean Distribution Bundle:** `npm run build:installer` builds both `public/downloads/FastPrint-Print-Agent-Setup.exe` and `public/downloads/fastprint-print-agent.zip` with zero credentials included.
+<img src="https://img.shields.io/badge/Platform-Web%20%7C%20Android-2563EB?style=for-the-badge" alt="Platform" />
+<img src="https://img.shields.io/badge/Architecture-Multi--shop%20SaaS-0F766E?style=for-the-badge" alt="Architecture" />
+<img src="https://img.shields.io/badge/Printing-Windows%20Print%20Agent-475569?style=for-the-badge" alt="Printing" />
+<img src="https://img.shields.io/badge/Status-Under%20Active%20Development-orange?style=for-the-badge" alt="Project status" />
+
+</div>
 
 ---
 
-## Architecture & Repository Structure
+## Overview
 
-```text
-.
-├── public/                     # Static web frontend (HTML, CSS, Vanilla JS ES Modules)
-│   ├── index.html              # Customer QR storefront & Shop Owner dashboard UI
-│   ├── app.js                  # Application state, Firestore listeners, payment & gateway flows
-│   ├── pricing.js              # Print pricing, UPI URI generation, customer form validators
-│   ├── analytics.js            # IST analytics, financial ledger CSV export & safe cleanup rules
-│   ├── demo.js                 # Dashboard chart helpers
-│   ├── mobile-bridge.js        # Capacitor Android back-button & network handling
-│   ├── firebase-config.js      # Public Firebase Web SDK configuration
-│   ├── supabase-config.js      # Public Supabase project & Edge Function endpoints
-│   └── downloads/              # Generated secretless Print Agent ZIP bundle
-├── print-agent/                # Windows/Linux local Print Agent
-│   ├── agent.js                # Multi-shop Gateway & Admin print queue worker + CLI diagnostics
-│   ├── resolve-node.ps1        # Non-admin Node.js >= 18 + npm resolver / LTS setup helper
-│   ├── setup-agent.js          # Credential & connectivity validation CLI
-│   ├── pair-agent.ps1          # One-time pairing workflow for SaaS mode
-│   ├── install-agent.bat       # Launches Setup.exe or CLI setup fallback (/cli)
-│   ├── start-agent.bat         # Reconnecting launcher (Gateway default, /admin optional)
-│   ├── install-autostart.ps1   # Standard-user Startup shortcut & logon registration
-│   ├── INSTALLATION.md         # Windows 10/11 Setup Wizard & ZIP guide
-│   ├── TROUBLESHOOTING.md      # Diagnostics for Spooler, SmartScreen, pairing & network
-│   ├── VERSION.json            # Release version & minimum runtime metadata
-│   └── .env.example            # Environment variable template (placeholders only)
-├── installer/
-│   ├── FastPrintAgentApp.cs    # .NET WinForms Setup Wizard & Print Agent Control Center
-│   └── app.manifest            # High-DPI + Windows 10/11 compatibility manifest
-├── supabase/
-│   ├── config.toml             # Edge Function verify_jwt configuration
-│   ├── migrations/             # Private `print-files` Storage bucket & MIME/size policy
-│   └── functions/
-│       ├── storage-proxy/      # Signed upload/download/delete proxy (Firebase Auth validated)
-│       ├── razorpay-payment/   # Subscription order creation & server-side payment verification
-│       └── agent-gateway/      # One-time pairing, token refresh, printer telemetry & job polling
-├── android/                    # Capacitor Android wrapper (`com.company.FastPrint`)
-├── scripts/
-│   ├── build-agent-bundle.js   # Builds secretless Print Agent ZIP release archive
-│   └── build-windows-installer.js # Compiles FastPrint-Print-Agent-Setup.exe + ZIP release
-├── admin/
-│   └── activate-plan.js        # Trusted Firebase Admin CLI for manual subscription operations
-├── tests/
-│   ├── unit.js                 # Offline unit test suite (20 test groups)
-│   └── run-all.js              # Firebase Emulator + Print Agent integration tests (20 suites)
-├── firebase.json               # Multi-site Firebase Hosting, Firestore & Emulator settings
-├── firestore.rules             # Strict Firestore access control & price/plan validation rules
-├── firestore.indexes.json      # Composite indexes (`orders`, `print_logs`, `agent_devices`)
-├── storage.rules               # Firebase Storage safety rules (unused when Supabase Storage is active)
-├── capacitor.config.json       # Capacitor app configuration
-├── package.json                # Workspace scripts & Capacitor dependencies
-└── .env.example                # Root environment template
+FastPrint streamlines the document-printing experience. Customers can submit print orders online, configure document settings, review pricing, and choose an available payment method. Print shop owners get a central dashboard to manage orders, monitor print activity, review business summaries, and connect a Windows computer to their shop printer through the FastPrint Print Agent.
+
+The project is designed around a **multi-shop model**, where each participating print shop manages its own workspace, orders, devices, and operational data.
+
+## The Problem
+
+Traditional printing often requires customers to visit a shop just to submit files and explain print requirements. Shop owners may also need to manage orders, payments, and print queues manually.
+
+## The FastPrint Approach
+
+- **For customers:** Submit documents and print instructions online before visiting the shop.
+- **For shop owners:** Manage orders, payments, printer connectivity, and business activity from one dashboard.
+- **For print operations:** Use a Windows Print Agent to connect the web platform with locally installed printers.
+
+## Product Capabilities
+
+| Customer experience | Shop-owner experience |
+|---|---|
+| Upload supported documents | Review and manage incoming orders |
+| Select print preferences | Monitor pending and completed print jobs |
+| Configure copies and page ranges | View business and income summaries |
+| Review estimated pricing | Export reports as CSV |
+| Choose UPI or cash at counter | Manage subscription and shop settings |
+| Track order progress | Connect and monitor print devices |
+
+### Customer Ordering
+- Document upload for supported PDF, office-document, and image formats.
+- Print configuration including copies, page range, colour mode, and sidedness where supported.
+- Price preview before order submission.
+- Shop-specific UPI QR payment flow and Cash at Counter option.
+- Order status visibility.
+
+### Shop Management
+- Owner dashboard with order and print activity.
+- Financial summaries with reporting periods.
+- Payment-method breakdowns and CSV export.
+- Subscription and expiry information.
+- Shop settings and printer preferences.
+
+### Windows Print Agent
+- Pair a Windows computer with a shop using a one-time pairing workflow.
+- Discover printers installed on the Windows computer.
+- Report printer connectivity and status to the platform.
+- Process supported print jobs and Save as PDF workflows.
+- Keep device and job operations scoped to the paired shop.
+
+## System Workflow
+
+```mermaid
+flowchart TD
+    A[Customer opens shop link or QR] --> B[Uploads document]
+    B --> C[Selects print preferences]
+    C --> D[Reviews price and submits order]
+    D --> E[UPI payment or cash at counter]
+    E --> F[Shop owner reviews order]
+    F --> G[Print Agent receives eligible job]
+    G --> H[Windows printer or Save as PDF]
+    H --> I[Order status is updated]
+    I --> J[Customer collects print]
 ```
 
----
+## Technology
 
-## Setup Instructions
+| Layer | Technologies |
+|---|---|
+| Web application | HTML, CSS, JavaScript |
+| Authentication and database | Firebase Authentication, Cloud Firestore |
+| File storage | Supabase Storage |
+| Server-side workflows | Supabase Edge Functions |
+| Payments | Razorpay integration, UPI workflow |
+| Local printing | Node.js, Windows Print Spooler, PowerShell |
+| Android wrapper | Capacitor, Android Gradle |
+| Quality checks | Node.js tests, Firebase Emulator Suite |
+
+## Architecture at a Glance
+
+```text
+                 ┌──────────────────────┐
+                 │   FastPrint Web App  │
+                 └──────────┬───────────┘
+                            │
+              ┌─────────────┼─────────────┐
+              │             │             │
+        ┌─────▼─────┐ ┌─────▼─────┐ ┌─────▼──────┐
+        │ Firebase  │ │ Supabase  │ │  Payment   │
+        │ Auth/DB   │ │ Storage & │ │  Workflow  │
+        │           │ │ Functions │ │            │
+        └───────────┘ └─────┬─────┘ └────────────┘
+                            │
+                     ┌──────▼───────┐
+                     │ Print Agent  │
+                     │ Windows PC   │
+                     └──────┬───────┘
+                            │
+                     ┌──────▼───────┐
+                     │ Local Printer│
+                     └──────────────┘
+```
+
+## Repository Structure
+
+```text
+fast-print-as/
+├── public/                  # Web app, dashboard, and downloadable assets
+├── print-agent/             # Windows Print Agent and setup scripts
+├── supabase/
+│   ├── functions/           # Edge Functions
+│   └── migrations/          # Database and storage migrations
+├── android/                 # Capacitor Android project
+├── admin/                   # Administrative utilities
+├── scripts/                 # Build and packaging scripts
+├── tests/                   # Unit and emulator integration tests
+├── firestore.rules          # Firestore security rules
+├── firestore.indexes.json   # Firestore composite indexes
+├── firebase.json            # Firebase configuration
+└── README.md
+```
+
+## Local Development
 
 ### Prerequisites
-- **Node.js 18+** and **npm**
-- **Firebase CLI** (`npm install -g firebase-tools`) for Emulators & Hosting/Rules deployment
-- **Supabase CLI** for Edge Function deployment & secrets management
-- **Java / Android Studio SDK** *(optional, only if building the Android APK from `android/`)*
-- **LibreOffice** *(optional on Windows Print Agent PC for `.doc`/`.docx` conversion)*
 
-### 1. Install Dependencies
+- Node.js and npm
+- Git
+- Firebase CLI (for Firebase workflows)
+- Supabase CLI (for Supabase workflows)
+- Android Studio and Java (only when working on the Android project)
+
+### Clone the Repository
+
+```bash
+git clone https://github.com/PavanWadile77/fast-print-as.git
+cd fast-print-as
+```
+
+### Install Dependencies
+
+Run the install command in each workspace:
 
 ```bash
 npm install
-cd print-agent && npm install && cd ..
-cd tests && npm install && cd ..
-cd admin && npm install && cd ..
+cd print-agent && npm install
+cd ../tests && npm install
+cd ../admin && npm install
 ```
 
-### 2. Configure Environment Templates (Local Only)
+### Environment Configuration
 
-Never commit `.env`, `secrets/`, `*.jks`, or `.device.json` files.
+Use the example environment files as templates:
 
-```bash
-cp .env.example .env
-cp print-agent/.env.example print-agent/.env
-```
+- `.env.example`
+- `print-agent/.env.example`
 
-Fill in your local `.env` / `print-agent/.env` placeholders only when running local Admin scripts (`Direct Admin Mode`):
-- `FIREBASE_PROJECT_ID=<your-firebase-project-id>`
-- `GOOGLE_APPLICATION_CREDENTIALS=../secrets/service-account.json`
-- `SUPABASE_URL=https://<your-supabase-project-ref>.supabase.co`
-- `SUPABASE_STORAGE_BUCKET=print-files`
-- `SUPABASE_SERVICE_ROLE_KEY=<your-supabase-service-role-key>`
-- `SHOP_ID=<your-shop-owner-uid>` (or comma-separated `SHOP_IDS`)
+Create local environment files and configure your own Firebase and Supabase project values. Keep all real credentials in local environment files or the provider's secret manager.
 
-For normal Windows shop setups, copy or download the packaged Print Agent from **Print Settings -> Download Print Agent** and pair using a one-time pairing code (`pair-agent.ps1` / `install-agent.bat`), which writes `print-agent/.device.json` without needing local Firebase Admin or Supabase service-role secrets.
+For a normal shop computer, use the Print Agent pairing flow from the shop owner's **Print Settings** page. Do not copy server-side secrets onto customer or shop computers.
 
-### 3. Configure Supabase Edge Function Secrets
+## Quality Checks
 
-Set server-side secrets securely in Supabase (never in frontend files):
+Run the available project checks from the repository root:
 
 ```bash
-supabase secrets set \
-  SUPABASE_SERVICE_ROLE_KEY=<your-supabase-service-role-key> \
-  FIREBASE_SERVICE_ACCOUNT_JSON='<service-account-json>' \
-  AGENT_TOKEN_SECRET=<strong-random-hmac-secret> \
-  RAZORPAY_MODE=live \
-  RAZORPAY_KEY_ID=<your-razorpay-key-id> \
-  RAZORPAY_KEY_SECRET=<your-razorpay-key-secret> \
-  --project-ref <your-supabase-project-ref>
-```
-
----
-
-## Testing
-
-Run all syntax checks, offline unit tests, and Firebase Emulator integration tests:
-
-```bash
-# Syntax check across frontend, Edge Functions, Print Agent & tests
 npm run check
-
-# Offline unit tests (20 groups)
 npm run test:unit
-
-# Full Firebase Auth + Firestore + Hosting Emulator integration suite (20 suites)
 npm test
-
-# Build FastPrint-Print-Agent-Setup.exe + fastprint-print-agent.zip
-npm run build:installer
-
-# Rebuild the secretless downloadable Print Agent ZIP only
 npm run build:agent-zip
 ```
 
----
+- `npm run check` — JavaScript and MJS syntax checks.
+- `npm run test:unit` — offline unit tests.
+- `npm test` — configured integration test workflow.
+- `npm run build:agent-zip` — builds the downloadable Print Agent bundle.
 
 ## Deployment
 
+Deployment requires access to the correct Firebase and Supabase projects and correctly configured server-side secrets. Review the project configuration and security rules before deploying.
+
+Typical deployment commands:
+
 ```bash
-# Deploy Firestore security rules & composite indexes
-firebase deploy --only firestore:rules,firestore:indexes --project fastprint-app-2026
+# Firebase rules and indexes
+firebase deploy --only firestore:rules,firestore:indexes --project <firebase-project-id>
 
-# Deploy web application to primary Hosting target
-firebase deploy --only hosting:fast-print-shop --project fastprint-app-2026
+# FastPrint Hosting target
+firebase deploy --only hosting:fast-print-shop --project <firebase-project-id>
 
-# Deploy Supabase Edge Functions
-supabase functions deploy storage-proxy --no-verify-jwt --project-ref <your-supabase-project-ref>
-supabase functions deploy razorpay-payment --no-verify-jwt --project-ref <your-supabase-project-ref>
-supabase functions deploy agent-gateway --no-verify-jwt --project-ref <your-supabase-project-ref>
+# Supabase Edge Functions
+supabase functions deploy agent-gateway --project-ref <supabase-project-ref>
+supabase functions deploy storage-proxy --project-ref <supabase-project-ref>
+supabase functions deploy razorpay-payment --project-ref <supabase-project-ref>
 ```
+
+Do not run production deployments without reviewing the target project, function authentication configuration, and required secrets.
+
+## Security Considerations
+
+- Enforce shop-scoped access in database and server-side operations.
+- Validate payment results on trusted server-side code; never trust a client-side payment-success flag.
+- Keep service-account JSON, API secrets, signing keys, device credentials, and local `.env` files out of source control.
+- Use short-lived or revocable credentials for paired devices.
+- Restrict uploaded-file access and avoid exposing private document URLs.
+- Review Firestore rules, Storage policies, and Edge Function authentication before every production release.
+
+## Roadmap
+
+The following are ongoing product-quality priorities:
+
+- Complete real-world pairing and printer tests across independent shops.
+- Verify end-to-end print-job reliability and recovery from printer disconnection.
+- Continue improving owner reporting and customer order tracking.
+- Maintain security, deployment, and release documentation.
+
+## Project Links
+
+- **Live application:** https://fast-print-shop.web.app/
+- **GitHub repository:** https://github.com/PavanWadile77/fast-print-as
+- **Developer profile:** https://github.com/PavanWadile77
+
+## Author
+
+**Pavan Wadile**  
+B.Tech — Information Technology
+
+Interested in building practical software products across web development, cloud platforms, automation, and digital workflows.
+
+<div align="center">
 
 ---
 
-## Security Practices
+**FastPrint — Your Printing. Smarter. Faster.**
 
-- Public client files (`public/firebase-config.js`, `public/supabase-config.js`, `android/app/google-services.json`) contain only non-secret public identifiers.
-- Customer document access (`print-files` bucket) requires validated signed URLs (`storage-proxy`) or authenticated owner/agent credentials; uploaded files are cleaned up automatically once printing / PDF export completes.
-- Strict `firestore.rules` enforce owner-scoped access, prevent client tampering with payment/subscription fields, and validate order pricing server-side.
-- Print Agent device credentials (`.device.json`), `.env*` files, `secrets/`, signing keys, APKs, and local caches are excluded via `.gitignore`.
+[Visit FastPrint](https://fast-print-shop.web.app/) · [Explore the Source](https://github.com/PavanWadile77/fast-print-as)
+
+</div>
