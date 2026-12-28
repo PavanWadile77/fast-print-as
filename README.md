@@ -12,6 +12,11 @@
 
 <br/>
 
+[![Total Repository Views](https://hits.sh/github.com/PavanWadile77/fast-print-as.svg?style=for-the-badge&label=TOTAL%20VIEWS&color=2563eb)](https://hits.sh/github.com/PavanWadile77/fast-print-as/)
+[![Today's Views](https://hits.sh/github.com/PavanWadile77/fast-print-as.svg?view=today-total&style=for-the-badge&label=TODAY%27S%20VIEWS&color=0f766e)](https://hits.sh/github.com/PavanWadile77/fast-print-as/)
+
+<br/>
+
 <img src="https://img.shields.io/badge/Platform-Web%20%7C%20Android-2563EB?style=for-the-badge" alt="Platform" />
 <img src="https://img.shields.io/badge/Architecture-Multi--shop%20SaaS-0F766E?style=for-the-badge" alt="Architecture" />
 <img src="https://img.shields.io/badge/Printing-Windows%20Print%20Agent-475569?style=for-the-badge" alt="Printing" />
